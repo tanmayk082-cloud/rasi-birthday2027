@@ -45,6 +45,17 @@
     }
     #bg-load-tag.hidden { display: none; }
 
+    #context-lost-banner {
+      position: fixed; inset: 0; z-index: 80;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+      background: rgba(15, 6, 32, 0.92); color: #fff; text-align: center; padding: 24px;
+    }
+    #context-lost-banner.hidden { display: none; }
+    #context-lost-banner button {
+      padding: 12px 22px; border-radius: 16px; border: 2px solid #f5d0fe;
+      background: linear-gradient(135deg, #ec4899, #9333ea); color: #fff; font-weight: 900; cursor: pointer;
+    }
+
     #touch-controls {
       position: fixed; bottom: 18px; left: 18px; right: 18px;
       display: flex; justify-content: space-between; z-index: 10; pointer-events: none;
@@ -199,6 +210,12 @@
 
   <div id="bg-load-tag">Loading GLB world in background… <span id="bg-progress">0/12</span></div>
 
+  <div id="context-lost-banner" class="hidden">
+    <h2>Graphics Context Reset</h2>
+    <p>Mobile GPU memory was reclaimed. Tap to reload smoothly.</p>
+    <button id="reload-context-btn">Reload Game</button>
+  </div>
+
   <div id="intro-layer">
     <div class="intro-controls">
       <button class="birthday-cta" id="birthday-start-btn">to See Rasi 👻 Birthday</button>
@@ -259,6 +276,10 @@
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
     import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
 
+    const IS_MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.innerWidth < 768;
+    const MAX_DPR = IS_MOBILE ? 1.25 : 2;
+    const LOAD_CONCURRENCY = IS_MOBILE ? 2 : 4;
+
     const FILES = {
       player: 'Pink Scooter Rasi-compressed.glb',
       redCar: 'Red Car-compressed.glb',
@@ -313,24 +334,29 @@
     let engineGain = null;
 
     const customSfx = {
-      bone: null,
-      deaths: [],
+      bonePool: [],
+      boneIdx: 0,
+      deathPools: [],
       lastDeathIdx: -1,
     };
 
-    function makeAudio(filename) {
-      const audio = new Audio('./' + encodeURI(filename));
-      audio.preload = 'auto';
-      audio.playsInline = true;
-      audio.addEventListener('error', () => {
-        console.warn('[Audio load failed]', filename);
-      });
-      return audio;
+    function createAudioPool(filename, size) {
+      const pool = [];
+      for (let i = 0; i < size; i++) {
+        const audio = new Audio('./' + encodeURI(filename));
+        audio.preload = i === 0 ? 'auto' : 'metadata';
+        audio.playsInline = true;
+        audio.addEventListener('error', () => {
+          console.warn('[Audio load failed]', filename);
+        });
+        pool.push(audio);
+      }
+      return pool;
     }
 
     function initCustomAudio() {
-      if (AUDIO_FILES.bone) customSfx.bone = makeAudio(AUDIO_FILES.bone);
-      customSfx.deaths = (AUDIO_FILES.deaths || []).map(makeAudio);
+      if (AUDIO_FILES.bone) customSfx.bonePool = createAudioPool(AUDIO_FILES.bone, 2);
+      customSfx.deathPools = (AUDIO_FILES.deaths || []).map((f) => createAudioPool(f, 1));
     }
     initCustomAudio();
 
@@ -415,25 +441,30 @@
 
     function playBoneSfx() {
       ensureAudio();
-      if (customSfx.bone && customSfx.bone.readyState >= 2) {
-        const clip = customSfx.bone.cloneNode();
-        clip.volume = 0.85;
-        clip.play().catch(() => sfxHaddiChime(haddiCount));
-        return;
+      if (customSfx.bonePool.length > 0) {
+        const clip = customSfx.bonePool[customSfx.boneIdx % customSfx.bonePool.length];
+        customSfx.boneIdx += 1;
+        if (clip.readyState >= 2) {
+          clip.currentTime = 0;
+          clip.volume = 0.85;
+          clip.play().catch(() => sfxHaddiChime(haddiCount));
+          return;
+        }
       }
       sfxHaddiChime(haddiCount);
     }
 
     function playDeathSfx() {
       ensureAudio();
-      const pool = customSfx.deaths.filter((a) => a.readyState >= 2);
-      if (pool.length > 0) {
-        let idx = Math.floor(Math.random() * pool.length);
-        if (pool.length > 1 && idx === customSfx.lastDeathIdx) {
-          idx = (idx + 1) % pool.length;
+      const readyPools = customSfx.deathPools.filter((p) => p[0] && p[0].readyState >= 2);
+      if (readyPools.length > 0) {
+        let idx = Math.floor(Math.random() * readyPools.length);
+        if (readyPools.length > 1 && idx === customSfx.lastDeathIdx) {
+          idx = (idx + 1) % readyPools.length;
         }
         customSfx.lastDeathIdx = idx;
-        const clip = pool[idx].cloneNode();
+        const clip = readyPools[idx][0];
+        clip.currentTime = 0;
         clip.volume = 0.95;
         clip.play().catch(() => sfxCrashHorn());
         return;
@@ -467,18 +498,33 @@
     const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 240);
     camera.position.set(0, 3.6, 6.4);
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    const renderer = new THREE.WebGLRenderer({
+      antialias: !IS_MOBILE,
+      powerPreference: 'high-performance',
+    });
     renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.shadowMap.enabled = true;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_DPR));
+    renderer.shadowMap.enabled = !IS_MOBILE;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
     document.getElementById('canvas-wrap').appendChild(renderer.domElement);
 
+    const contextLostBanner = document.getElementById('context-lost-banner');
+    let contextLost = false;
+    renderer.domElement.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      contextLost = true;
+      setEngineActive(false);
+      contextLostBanner.classList.remove('hidden');
+    }, false);
+    document.getElementById('reload-context-btn').addEventListener('click', () => {
+      window.location.reload();
+    });
+
     scene.add(new THREE.HemisphereLight(0xffffff, 0x48a860, 1.45));
     const dirLight = new THREE.DirectionalLight(0xfff6d6, 1.85);
     dirLight.position.set(14, 26, 12);
-    dirLight.castShadow = true;
+    dirLight.castShadow = !IS_MOBILE;
     scene.add(dirLight);
     const fillLight = new THREE.DirectionalLight(0xffe0f0, 0.95);
     fillLight.position.set(-8, 8, 16);
@@ -519,10 +565,13 @@
 
     const clouds = [];
     const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 });
-    for (let i = 0; i < 12; i++) {
+    const cloudGeo = new THREE.SphereGeometry(1.8, 8, 8);
+    for (let i = 0; i < (IS_MOBILE ? 8 : 12); i++) {
       const c = new THREE.Group();
       for (let p = 0; p < 3; p++) {
-        const puff = new THREE.Mesh(new THREE.SphereGeometry(2.1 - p * 0.4, 10, 10), cloudMat);
+        const puff = new THREE.Mesh(cloudGeo, cloudMat);
+        const s = 1.15 - p * 0.22;
+        puff.scale.set(s, s, s);
         puff.position.set((p - 1) * 1.8, (p % 2) * 0.4, 0);
         c.add(puff);
       }
@@ -538,8 +587,8 @@
     bombCamera.position.set(0.12, 1.82, 7.35);
     bombCamera.lookAt(0, 0.08, 0);
 
-    const bombRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    bombRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const bombRenderer = new THREE.WebGLRenderer({ antialias: !IS_MOBILE, alpha: true });
+    bombRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_DPR));
     bombRenderer.toneMapping = THREE.ACESFilmicToneMapping;
     bombRenderer.toneMappingExposure = 1.15;
     bombWrap.appendChild(bombRenderer.domElement);
@@ -551,16 +600,16 @@
 
     function createCrinklePurpleTexture() {
       const c = document.createElement('canvas');
-      c.width = 256; c.height = 256;
+      c.width = 128; c.height = 128;
       const ctx = c.getContext('2d');
       ctx.fillStyle = '#6d28d9';
-      ctx.fillRect(0, 0, 256, 256);
-      for (let i = 0; i < 2400; i++) {
-        const x = Math.random() * 256;
-        const y = Math.random() * 256;
+      ctx.fillRect(0, 0, 128, 128);
+      for (let i = 0; i < 900; i++) {
+        const x = Math.random() * 128;
+        const y = Math.random() * 128;
         const v = Math.random();
         ctx.fillStyle = v > 0.5 ? 'rgba(216,180,254,0.14)' : 'rgba(30,7,68,0.18)';
-        ctx.fillRect(x, y, 2 + Math.random() * 5, 1 + Math.random() * 3);
+        ctx.fillRect(x, y, 2 + Math.random() * 3, 1 + Math.random() * 2);
       }
       const tex = new THREE.CanvasTexture(c);
       tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
@@ -587,13 +636,13 @@
     const bowGroup = new THREE.Group();
     bowGroup.position.set(0, 1.56, 0);
     for (const side of [-1, 1]) {
-      const loop = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.13, 10, 20), ribbonMat);
+      const loop = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.13, 8, 16), ribbonMat);
       loop.scale.set(1.25, 0.72, 0.8);
       loop.position.set(side * 0.44, 0.04, 0);
       loop.rotation.y = side * 0.35;
       bowGroup.add(loop);
     }
-    bowGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 12), ribbonMat));
+    bowGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 10), ribbonMat));
     giftBombGroup.add(bowGroup);
 
     const dynGroup = new THREE.Group();
@@ -601,7 +650,7 @@
     const stickMat = new THREE.MeshStandardMaterial({ color: 0xb93822, roughness: 0.72 });
     const strapMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.65 });
     for (const [sx, sy] of [[-0.46, 0.38], [0.46, 0.38], [-0.68, -0.06], [0, -0.06], [0.68, -0.06]]) {
-      const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 2.02, 14), stickMat);
+      const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 2.02, 10), stickMat);
       stick.rotation.z = Math.PI / 2;
       stick.position.set(sx, sy, 0.08);
       dynGroup.add(stick);
@@ -619,10 +668,10 @@
     dynGroup.add(bezel);
 
     const ledCanvas = document.createElement('canvas');
-    ledCanvas.width = 1280; ledCanvas.height = 320;
+    ledCanvas.width = 1024; ledCanvas.height = 256;
     const ledCtx = ledCanvas.getContext('2d');
     const ledTexture = new THREE.CanvasTexture(ledCanvas);
-    ledTexture.anisotropy = 8;
+    ledTexture.anisotropy = IS_MOBILE ? 1 : 4;
     const ledScreen = new THREE.Mesh(
       new THREE.PlaneGeometry(1.82, 0.54),
       new THREE.MeshBasicMaterial({ map: ledTexture })
@@ -631,7 +680,7 @@
     dynGroup.add(ledScreen);
 
     const buzzer = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.13, 0.13, 0.12, 16),
+      new THREE.CylinderGeometry(0.13, 0.13, 0.12, 12),
       new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.5 })
     );
     buzzer.rotation.x = Math.PI / 2;
@@ -646,7 +695,7 @@
         new THREE.Vector3(0.24 + i * 0.14, 0.72, 0.22),
       ]);
       dynGroup.add(new THREE.Mesh(
-        new THREE.TubeGeometry(curve, 16, 0.028, 8, false),
+        new THREE.TubeGeometry(curve, 12, 0.028, 6, false),
         new THREE.MeshStandardMaterial({ color: col, roughness: 0.5 })
       ));
     });
@@ -662,14 +711,30 @@
     }
     resizeBombRenderer();
 
-    // --- GLB Loader ---
+    // --- GLB Loader + Object Pool ---
     const dracoLoader = new DRACOLoader();
     dracoLoader.setDecoderPath('https://unpkg.com/three@0.169.0/examples/jsm/libs/draco/gltf/');
     const loader = new GLTFLoader();
     loader.setDRACOLoader(dracoLoader);
 
     const templates = {};
+    const pools = new Map();
     const mixers = [];
+
+    function optimizeSceneGraph(root) {
+      root.traverse((n) => {
+        if (!n.isMesh) return;
+        n.castShadow = !IS_MOBILE;
+        n.receiveShadow = !IS_MOBILE;
+        n.frustumCulled = true;
+        if (n.material) {
+          const mats = Array.isArray(n.material) ? n.material : [n.material];
+          for (const m of mats) {
+            if (IS_MOBILE && m.map) m.map.anisotropy = 1;
+          }
+        }
+      });
+    }
 
     function buildNormalizedClone(key, override = {}) {
       const cfg = { ...(ASSET_CFG[key] || {}), ...override };
@@ -699,12 +764,7 @@
         inner.position.y -= box.min.y;
         inner.position.y += (cfg.liftY || 0);
 
-        inner.traverse((n) => {
-          if (n.isMesh) {
-            n.castShadow = true;
-            n.receiveShadow = true;
-          }
-        });
+        optimizeSceneGraph(inner);
         holder.add(inner);
         return { root: holder, animations: gltf.animations || [] };
       }
@@ -717,6 +777,26 @@
       boxMesh.position.y = h * 0.5 + (cfg.liftY || 0);
       holder.add(boxMesh);
       return { root: holder, animations: [] };
+    }
+
+    function acquirePooled(key, fallbackColor) {
+      const pool = pools.get(key);
+      if (pool && pool.length > 0) {
+        const obj = pool.pop();
+        obj.visible = true;
+        return obj;
+      }
+      return buildNormalizedClone(key, { fallbackColor }).root;
+    }
+
+    function releasePooled(key, obj) {
+      if (!obj) return;
+      obj.visible = false;
+      scene.remove(obj);
+      if (!pools.has(key)) pools.set(key, []);
+      const pool = pools.get(key);
+      const maxPool = IS_MOBILE ? 5 : 10;
+      if (pool.length < maxPool) pool.push(obj);
     }
 
     const playerRig = new THREE.Group();
@@ -739,7 +819,7 @@
 
     const sceneryChunks = [];
     const CHUNK_LEN = 15;
-    const CHUNK_COUNT = 10;
+    const CHUNK_COUNT = IS_MOBILE ? 8 : 10;
 
     function populateChunk(chunk) {
       chunk.clear();
@@ -751,7 +831,7 @@
           house.rotation.y = (side > 0 ? -Math.PI / 2 : Math.PI / 2) + (Math.random() - 0.5) * 0.26;
           chunk.add(house);
         }
-        const treeCount = Math.random() < 0.65 ? 2 : 1;
+        const treeCount = IS_MOBILE ? 1 : (Math.random() < 0.65 ? 2 : 1);
         for (let t = 0; t < treeCount; t++) {
           const tKey = Math.random() < 0.55 ? 'tree' : 'pineTree';
           const tree = buildNormalizedClone(tKey, { targetHeight: 3.9 + Math.random() * 1.6, fallbackColor: 0x2ecc71 }).root;
@@ -759,7 +839,8 @@
           tree.rotation.y = Math.random() * Math.PI * 2;
           chunk.add(tree);
         }
-        for (const zOff of [-6.4, -3.2, 0.0, 3.2, 6.4]) {
+        const bushOffsets = IS_MOBILE ? [-5.5, 0, 5.5] : [-6.4, -3.2, 0.0, 3.2, 6.4];
+        for (const zOff of bushOffsets) {
           if (Math.random() < 0.14) continue;
           const bKey = Math.random() < 0.45 ? 'foliage' : 'bush';
           const bush = buildNormalizedClone(bKey, { targetHeight: 1.2 + Math.random() * 0.75, fallbackColor: 0x27ae60 }).root;
@@ -770,8 +851,12 @@
       }
     }
 
-    function rebuildAllScenery() {
-      for (const c of sceneryChunks) populateChunk(c);
+    let sceneryRebuildTimer = null;
+    function scheduleSceneryRebuild() {
+      if (sceneryRebuildTimer) clearTimeout(sceneryRebuildTimer);
+      sceneryRebuildTimer = setTimeout(() => {
+        for (const c of sceneryChunks) populateChunk(c);
+      }, 180);
     }
 
     let bgLoadedCount = 0;
@@ -781,24 +866,30 @@
     const sceneryKeys = new Set(['blueHouse', 'redHouse', 'tree', 'pineTree', 'bush', 'foliage']);
 
     async function loadAssetsInBackground() {
-      const entries = Object.entries(FILES);
-      await Promise.all(entries.map(async ([key, file]) => {
-        try {
-          templates[key] = await loader.loadAsync('./' + encodeURI(file));
-        } catch (err) {
-          console.error('[GLB Load Failed]', key, file, err);
-          templates[key] = null;
-        } finally {
-          bgLoadedCount++;
-          bgProgressEl.textContent = `${bgLoadedCount}/${totalAssets}`;
-          if (key === 'player') attachPlayerModel();
-          if (sceneryKeys.has(key)) rebuildAllScenery();
-          if (bgLoadedCount === totalAssets) {
-            dracoLoader.dispose();
-            setTimeout(() => bgTag.classList.add('hidden'), 900);
+      const queue = Object.entries(FILES);
+      async function worker() {
+        while (queue.length > 0) {
+          const [key, file] = queue.shift();
+          try {
+            templates[key] = await loader.loadAsync('./' + encodeURI(file));
+          } catch (err) {
+            console.error('[GLB Load Failed]', key, file, err);
+            templates[key] = null;
+          } finally {
+            bgLoadedCount++;
+            bgProgressEl.textContent = `${bgLoadedCount}/${totalAssets}`;
+            if (key === 'player') attachPlayerModel();
+            if (sceneryKeys.has(key)) scheduleSceneryRebuild();
+            if (bgLoadedCount === totalAssets) {
+              dracoLoader.dispose();
+              setTimeout(() => bgTag.classList.add('hidden'), 900);
+            }
+            if (IS_MOBILE) await new Promise((r) => setTimeout(r, 30));
           }
         }
-      }));
+      }
+      const workers = Array.from({ length: Math.min(LOAD_CONCURRENCY, queue.length) }, worker);
+      await Promise.all(workers);
     }
 
     let state = 'showcase';
@@ -841,19 +932,19 @@
       const digitalClock = `${d}${sep}${h}${sep}${m}${sep}${s}`;
 
       ledCtx.fillStyle = '#140306';
-      ledCtx.fillRect(0, 0, 1280, 320);
+      ledCtx.fillRect(0, 0, 1024, 256);
       ledCtx.strokeStyle = 'rgba(255, 59, 92, 0.07)';
       ledCtx.lineWidth = 2;
-      for (let x = 0; x < 1280; x += 24) {
-        ledCtx.beginPath(); ledCtx.moveTo(x, 0); ledCtx.lineTo(x, 320); ledCtx.stroke();
+      for (let x = 0; x < 1024; x += 24) {
+        ledCtx.beginPath(); ledCtx.moveTo(x, 0); ledCtx.lineTo(x, 256); ledCtx.stroke();
       }
-      ledCtx.font = '900 144px "Courier New", ui-monospace, monospace';
+      ledCtx.font = '900 116px "Courier New", ui-monospace, monospace';
       ledCtx.textAlign = 'center';
       ledCtx.textBaseline = 'middle';
       ledCtx.shadowColor = '#ff1e42';
-      ledCtx.shadowBlur = 28;
+      ledCtx.shadowBlur = 22;
       ledCtx.fillStyle = '#ff2e55';
-      ledCtx.fillText(digitalClock, 640, 168);
+      ledCtx.fillText(digitalClock, 512, 134);
       ledTexture.needsUpdate = true;
     }
     setInterval(updateTimebomb, 1000);
@@ -877,14 +968,14 @@
       const darkMat = new THREE.MeshBasicMaterial({ color: 0x1e1b4b });
       const wispMat = new THREE.MeshBasicMaterial({ color: 0xe9d5ff, transparent: true, opacity: 0.72 });
 
-      const skull = new THREE.Mesh(new THREE.SphereGeometry(0.52, 16, 16), boneMat);
+      const skull = new THREE.Mesh(new THREE.SphereGeometry(0.52, 12, 12), boneMat);
       skull.position.set(0, 0.55, 0);
       g.add(skull);
       const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.28, 0.52), boneMat);
       jaw.position.set(0, 0.14, 0.08);
       g.add(jaw);
       for (const side of [-1, 1]) {
-        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 10), darkMat);
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), darkMat);
         eye.position.set(side * 0.19, 0.58, 0.43);
         g.add(eye);
       }
@@ -896,13 +987,13 @@
       spine.position.set(0, -0.35, 0);
       g.add(spine);
       for (let r = 0; r < 3; r++) {
-        const rib = new THREE.Mesh(new THREE.TorusGeometry(0.36 - r * 0.05, 0.055, 8, 16, Math.PI * 1.35), boneMat);
+        const rib = new THREE.Mesh(new THREE.TorusGeometry(0.36 - r * 0.05, 0.055, 6, 12, Math.PI * 1.35), boneMat);
         rib.rotation.x = Math.PI / 2;
         rib.rotation.z = -Math.PI * 0.17;
         rib.position.set(0, -0.12 - r * 0.22, 0.05);
         g.add(rib);
       }
-      const wisp = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.95, 12, 1, true), wispMat);
+      const wisp = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.95, 10, 1, true), wispMat);
       wisp.rotation.x = Math.PI;
       wisp.position.set(0, -1.0, 0);
       g.add(wisp);
@@ -912,8 +1003,8 @@
     }
 
     function clearEntities() {
-      for (const t of traffic) scene.remove(t);
-      for (const b of bonePickups) scene.remove(b);
+      for (const t of traffic) releasePooled(t.userData.poolKey, t);
+      for (const b of bonePickups) releasePooled('bone', b);
       traffic.length = 0;
       bonePickups.length = 0;
     }
@@ -974,7 +1065,8 @@
       sfxBirthdayFanfare();
       const rect = e.currentTarget.getBoundingClientRect();
       const burstEmojis = ['💕', '🍰', '🎂'];
-      for (let i = 0; i < 12; i++) {
+      const burstCount = IS_MOBILE ? 7 : 12;
+      for (let i = 0; i < burstCount; i++) {
         const el = document.createElement('div');
         el.className = 'floating-burst';
         el.textContent = burstEmojis[i % burstEmojis.length];
@@ -1002,11 +1094,16 @@
     }, { passive: true });
 
     function createTrafficVehicle(spec, lane, zPos) {
-      const { root } = buildNormalizedClone(spec.key, { fallbackColor: spec.fallbackColor });
+      const root = acquirePooled(spec.key, spec.fallbackColor);
       const dir = Math.random() < 0.55 ? 1 : -1;
       root.position.set(LANES[lane], 0, zPos);
       root.rotation.set(0, dir === -1 ? Math.PI : 0, 0);
-      root.userData = { halfW: spec.halfW, halfL: spec.halfL, relSpeed: dir === -1 ? 0.58 : 1.0 };
+      root.userData = {
+        poolKey: spec.key,
+        halfW: spec.halfW,
+        halfL: spec.halfL,
+        relSpeed: dir === -1 ? 0.58 : 1.0,
+      };
       scene.add(root);
       traffic.push(root);
     }
@@ -1022,7 +1119,7 @@
       const spec = pool[Math.floor(Math.random() * pool.length)];
       const lane = Math.floor(Math.random() * 3);
       createTrafficVehicle(spec, lane, -104);
-      if (escalated && Math.random() < 0.65) {
+      if (escalated && Math.random() < (IS_MOBILE ? 0.45 : 0.65)) {
         const lane2 = (lane + (Math.random() < 0.5 ? 1 : 2)) % 3;
         createTrafficVehicle(pool[Math.floor(Math.random() * 3)], lane2, -112);
       }
@@ -1031,7 +1128,7 @@
     function spawnBoneWave() {
       const lane = Math.floor(Math.random() * 3);
       for (let i = 0; i < 3; i++) {
-        const { root } = buildNormalizedClone('bone', { fallbackColor: 0xfffdf5 });
+        const root = acquirePooled('bone', 0xfffdf5);
         root.position.set(LANES[lane], 1.55, -92 - i * 5.2);
         scene.add(root);
         bonePickups.push(root);
@@ -1061,6 +1158,8 @@
     let prev = performance.now();
     function animate(now) {
       requestAnimationFrame(animate);
+      if (contextLost) return;
+
       const dt = Math.min((now - prev) / 1000, 0.05);
       prev = now;
 
@@ -1096,21 +1195,24 @@
         playerRig.rotation.y += (targetSteerY - playerRig.rotation.y) * Math.min(1, dt * 10);
 
         spawnTrafficTimer -= dt;
-        if (spawnTrafficTimer <= 0) { spawnTraffic(); spawnTrafficTimer = escalated ? 0.42 : 1.15; }
+        if (spawnTrafficTimer <= 0) { spawnTraffic(); spawnTrafficTimer = escalated ? (IS_MOBILE ? 0.56 : 0.42) : 1.15; }
 
         spawnBoneTimer -= dt;
         if (spawnBoneTimer <= 0) { spawnBoneWave(); spawnBoneTimer = 1.35; }
 
         for (let i = traffic.length - 1; i >= 0; i--) {
           const t = traffic[i];
-          const { halfW, halfL, relSpeed } = t.userData;
+          const { poolKey, halfW, halfL, relSpeed } = t.userData;
           t.position.z += speed * relSpeed * dt;
           if (Math.abs(t.position.x - playerRig.position.x) < halfW + 0.45 &&
               Math.abs(t.position.z - playerRig.position.z) < halfL + 0.9) {
             triggerImpact();
             break;
           }
-          if (t.position.z > 18) { scene.remove(t); traffic.splice(i, 1); }
+          if (t.position.z > 18) {
+            releasePooled(poolKey, t);
+            traffic.splice(i, 1);
+          }
         }
 
         for (let i = bonePickups.length - 1; i >= 0; i--) {
@@ -1123,11 +1225,14 @@
             if (haddiCount >= TARGET_HADDI) birthdayUnlocked = true;
             syncHud();
             playBoneSfx();
-            scene.remove(b);
+            releasePooled('bone', b);
             bonePickups.splice(i, 1);
             continue;
           }
-          if (b.position.z > 18) { scene.remove(b); bonePickups.splice(i, 1); }
+          if (b.position.z > 18) {
+            releasePooled('bone', b);
+            bonePickups.splice(i, 1);
+          }
         }
 
         for (const s of stripes) { s.position.z += speed * dt; if (s.position.z > 16) s.position.z -= 152; }
