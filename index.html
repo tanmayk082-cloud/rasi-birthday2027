@@ -513,7 +513,7 @@
     // --- Main Game Three.js Scene (1080p Locked, No Shadows, No Extra Effects) ---
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x6ad5ff);
-    scene.fog = new THREE.Fog(0x8ce2ff, 44, 145);
+    scene.fog = new THREE.Fog(0x8ce2ff, 58, 165);
 
     const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 240);
     camera.position.set(0, 3.6, 6.4);
@@ -593,16 +593,38 @@
       scene.add(curb);
     }
 
-    const stripes = [];
-    const stripeMat = new THREE.MeshBasicMaterial({ color: 0xffe66d });
+    // Instanced road stripes (single draw call)
+    const stripeCoords = [];
     for (let z = 12; z > -145; z -= 8) {
-      for (const x of [-1.5, 1.5]) {
-        const s = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.05, 3.6), stripeMat);
-        s.position.set(x, 0.05, z);
-        scene.add(s);
-        stripes.push(s);
-      }
+      for (const x of [-1.5, 1.5]) stripeCoords.push({ x, z });
     }
+    const stripeInstanced = new THREE.InstancedMesh(
+      new THREE.BoxGeometry(0.18, 0.05, 3.6),
+      new THREE.MeshBasicMaterial({ color: 0xffe66d }),
+      stripeCoords.length
+    );
+    stripeInstanced.frustumCulled = false;
+    scene.add(stripeInstanced);
+
+    const tmpMatrix = new THREE.Matrix4();
+    const tmpPos = new THREE.Vector3();
+    const tmpQuat = new THREE.Quaternion();
+    const tmpScale = new THREE.Vector3();
+    const tmpEuler = new THREE.Euler();
+    const partMatrix = new THREE.Matrix4();
+
+    function syncStripeMatrices() {
+      tmpQuat.identity();
+      tmpScale.set(1, 1, 1);
+      for (let i = 0; i < stripeCoords.length; i++) {
+        const sc = stripeCoords[i];
+        tmpPos.set(sc.x, 0.05, sc.z);
+        tmpMatrix.compose(tmpPos, tmpQuat, tmpScale);
+        stripeInstanced.setMatrixAt(i, tmpMatrix);
+      }
+      stripeInstanced.instanceMatrix.needsUpdate = true;
+    }
+    syncStripeMatrices();
 
     const clouds = [];
     const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
@@ -879,6 +901,7 @@
       if (pool.length < maxPool) pool.push(obj);
     }
 
+    // --- Player (Pink Scooter Rasi): Untouched behavior & mixer ---
     const playerRig = new THREE.Group();
     playerRig.position.set(LANES[1], 0, 0);
     scene.add(playerRig);
@@ -897,33 +920,29 @@
       }
     }
 
-    // --- InstancedMesh Scenery Layer (Trees, Pine Trees, Bushes, Foliage) ---
+    // --- InstancedMesh Scenery Layer (Houses, Trees, Pine Trees, Bushes, Foliage) ---
     const sceneryChunks = [];
     const CHUNK_LEN = 16;
     const CHUNK_COUNT = IS_MOBILE ? 6 : 9;
-    const INSTANCED_KEYS = ['tree', 'pineTree', 'bush', 'foliage'];
+    const INSTANCED_KEYS = ['redHouse', 'blueHouse', 'tree', 'pineTree', 'bush', 'foliage'];
     const instancedGroup = new THREE.Group();
     scene.add(instancedGroup);
     let instancedMeshes = [];
-
-    const tmpMatrix = new THREE.Matrix4();
-    const tmpPos = new THREE.Vector3();
-    const tmpQuat = new THREE.Quaternion();
-    const tmpScale = new THREE.Vector3();
-    const tmpEuler = new THREE.Euler();
-    const partMatrix = new THREE.Matrix4();
 
     function populateChunk(chunk) {
       chunk.clear();
       const entries = [];
       for (const side of [-1, 1]) {
-        // Fewer houses for natural open road + lower GPU load
         if (Math.random() < 0.22) {
           const hKey = Math.random() < 0.5 ? 'redHouse' : 'blueHouse';
-          const house = buildNormalizedClone(hKey).root;
-          house.position.set(side * (11.6 + Math.random() * 3.0), 0, (Math.random() - 0.5) * 4.0);
-          house.rotation.y = (side > 0 ? -Math.PI / 2 : Math.PI / 2) + (Math.random() - 0.5) * 0.22;
-          chunk.add(house);
+          entries.push({
+            key: hKey,
+            x: side * (11.6 + Math.random() * 3.0),
+            y: 0,
+            z: (Math.random() - 0.5) * 4.0,
+            rotY: (side > 0 ? -Math.PI / 2 : Math.PI / 2) + (Math.random() - 0.5) * 0.22,
+            scaleMul: 1,
+          });
         }
         const treeCount = IS_MOBILE ? 1 : (Math.random() < 0.65 ? 2 : 1);
         for (let t = 0; t < treeCount; t++) {
@@ -1250,6 +1269,16 @@
       touchX = null;
     }, { passive: true });
 
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        setEngineActive(false);
+        prev = performance.now();
+      } else if (state === 'playing') {
+        setEngineActive(true, runTime >= ESCALATION_TIME);
+        prev = performance.now();
+      }
+    });
+
     function createTrafficVehicle(spec, lane, zPos) {
       const root = acquirePooled(spec.key, spec.fallbackColor);
       const dir = Math.random() < 0.55 ? 1 : -1;
@@ -1311,7 +1340,7 @@
 
     function animate(now) {
       requestAnimationFrame(animate);
-      if (contextLost) return;
+      if (contextLost || document.hidden) return;
 
       const rawDt = (now - prev) / 1000;
       const dt = Math.min(rawDt, 0.05);
@@ -1401,17 +1430,28 @@
           }
         }
 
-        for (const s of stripes) { s.position.z += speed * dt; if (s.position.z > 16) s.position.z -= 152; }
+        const dz = speed * dt;
+        let stripesWrapped = false;
+        for (let i = 0; i < stripeCoords.length; i++) {
+          const sc = stripeCoords[i];
+          sc.z += dz;
+          if (sc.z > 16) {
+            sc.z -= 152;
+            stripesWrapped = true;
+          }
+        }
+        if (dz > 0 || stripesWrapped) syncStripeMatrices();
+
         const wrapSpan = CHUNK_COUNT * CHUNK_LEN;
         let wrapped = false;
         for (const c of sceneryChunks) {
-          c.position.z += speed * dt;
+          c.position.z += dz;
           if (c.position.z > 24) {
             c.position.z -= wrapSpan;
             wrapped = true;
           }
         }
-        if (speed > 0 || wrapped) syncInstancedMatrices();
+        if (dz > 0 || wrapped) syncInstancedMatrices();
       }
 
       for (const cl of clouds) { cl.position.x += dt * 0.8; if (cl.position.x > 45) cl.position.x = -45; }
