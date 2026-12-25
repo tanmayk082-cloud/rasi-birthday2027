@@ -130,10 +130,11 @@
       box-shadow: 0 10px 28px rgba(236, 72, 153, 0.5);
       transition: transform 0.14s ease;
     }
+    .give-cake-btn.hidden { display: none; }
     .give-cake-btn:active { transform: scale(0.96); }
 
     .pipe-rail {
-      position: relative; width: 70px; height: 348px; flex-shrink: 0;
+      position: relative; width: 72px; height: 348px; flex-shrink: 0;
       display: flex; flex-direction: column-reverse; justify-content: space-between;
       align-items: center; padding: 10px 0 16px;
     }
@@ -167,8 +168,9 @@
       filter: drop-shadow(0 0 8px rgba(250, 204, 21, 0.55));
       transition: transform 0.25s ease, filter 0.25s ease;
     }
-    .pipe-crown { font-size: 16px; margin-bottom: -3px; }
-    .pipe-bike { font-size: 28px; }
+    .pipe-cake { font-size: 24px; }
+    .pipe-crown { font-size: 15px; margin-bottom: -3px; }
+    .pipe-bike { font-size: 26px; }
     .pipe-node.active .pipe-reward {
       transform: scale(1.14);
       filter: drop-shadow(0 0 12px #fde047) drop-shadow(0 0 24px #ec4899);
@@ -185,7 +187,7 @@
 
     @media (max-width: 430px) {
       .birthday-layout { gap: 8px; }
-      .pipe-rail { width: 58px; height: 318px; }
+      .pipe-rail { width: 60px; height: 318px; }
       .bomb-stage-wrap { height: 290px; }
     }
 
@@ -249,16 +251,18 @@
           <div class="pipe-dot"></div>
           <span class="pipe-val">0</span>
         </div>
-        <div class="pipe-node" id="ms-200">
-          <div class="pipe-dot"></div>
-          <span class="pipe-val">200</span>
-        </div>
         <div class="pipe-node" id="ms-300">
+          <div class="pipe-reward" aria-label="Cake Milestone">
+            <span class="pipe-cake">🍰</span>
+          </div>
+          <span class="pipe-val">300</span>
+        </div>
+        <div class="pipe-node" id="ms-500">
           <div class="pipe-reward" aria-label="Crowned Bike Reward">
             <span class="pipe-crown">👑</span>
             <span class="pipe-bike">🏍️</span>
           </div>
-          <span class="pipe-val">300</span>
+          <span class="pipe-val">500</span>
         </div>
       </aside>
     </div>
@@ -277,10 +281,28 @@
     import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
     import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
+    import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+    import {
+      getFirestore, doc, runTransaction, onSnapshot, serverTimestamp
+    } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+
     const IS_MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.innerWidth < 768;
     const TARGET_SHORT_SIDE = 1080; // Priority locked 1080p
     const ADAPTIVE_FALLBACK = false;
     const LOAD_CONCURRENCY = IS_MOBILE ? 2 : 4;
+
+    const MAX_CAKES_PER_DEVICE = 75;
+    const MILESTONE_MAX = 500;
+    const DEVICE_ID_KEY = 'rasi_device_id_v1';
+    const MY_CAKE_KEY = 'rasi_my_cakes_v1';
+    const SHARED_CACHE_KEY = 'rasi_shared_cakes_v1';
+
+    // Replace with your Firebase project config to enable real multi-device 500 total
+    const FIREBASE_CONFIG = {
+      apiKey: '',
+      authDomain: '',
+      projectId: '',
+    };
 
     const FILES = {
       player: 'Pink Scooter Rasi.glb',
@@ -336,19 +358,13 @@
     const ESCALATION_TIME = 60.0;
     const TARGET_HADDI = 50;
     const TIMEBOMB_TARGET = new Date(2027, 0, 5, 0, 0, 0);
-    const WISH_STORAGE_KEY = 'rasi_birthday_cake_wishes_v1';
 
     let audioCtx = null;
     let engineOsc = null;
     let engineGain = null;
     let haddiCount = 0;
 
-    const customSfx = {
-      bonePool: [],
-      boneIdx: 0,
-      deathPools: [],
-      lastDeathIdx: -1,
-    };
+    const customSfx = { bonePool: [], boneIdx: 0, deathPools: [], lastDeathIdx: -1 };
 
     function createAudioPool(filename, size) {
       const pool = [];
@@ -356,9 +372,7 @@
         const audio = new Audio('./' + encodeURI(filename));
         audio.preload = i === 0 ? 'auto' : 'metadata';
         audio.playsInline = true;
-        audio.addEventListener('error', () => {
-          console.warn('[Audio load failed]', filename);
-        });
+        audio.addEventListener('error', () => {});
         pool.push(audio);
       }
       return pool;
@@ -510,7 +524,7 @@
       });
     }
 
-    // --- Main Game Three.js Scene (1080p Locked, No Shadows, No Extra Effects) ---
+    // --- Main Game Three.js Scene (1080p Locked) ---
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x6ad5ff);
     scene.fog = new THREE.Fog(0x8ce2ff, 58, 165);
@@ -547,7 +561,6 @@
 
       renderer.setPixelRatio(1);
       renderer.setSize(renderW, renderH, false);
-
       camera.aspect = aspect;
       camera.updateProjectionMatrix();
     }
@@ -561,9 +574,7 @@
       setEngineActive(false);
       contextLostBanner.classList.remove('hidden');
     }, false);
-    document.getElementById('reload-context-btn').addEventListener('click', () => {
-      window.location.reload();
-    });
+    document.getElementById('reload-context-btn').addEventListener('click', () => window.location.reload());
 
     scene.add(new THREE.HemisphereLight(0xffffff, 0x48a860, 1.55));
     const dirLight = new THREE.DirectionalLight(0xfff6d6, 1.9);
@@ -593,7 +604,6 @@
       scene.add(curb);
     }
 
-    // Instanced road stripes (single draw call)
     const stripeCoords = [];
     for (let z = 12; z > -145; z -= 8) {
       for (const x of [-1.5, 1.5]) stripeCoords.push({ x, z });
@@ -669,8 +679,7 @@
       for (let i = 0; i < 600; i++) {
         const x = Math.random() * 128;
         const y = Math.random() * 128;
-        const v = Math.random();
-        ctx.fillStyle = v > 0.5 ? 'rgba(216,180,254,0.14)' : 'rgba(30,7,68,0.18)';
+        ctx.fillStyle = Math.random() > 0.5 ? 'rgba(216,180,254,0.14)' : 'rgba(30,7,68,0.18)';
         ctx.fillRect(x, y, 2 + Math.random() * 3, 1 + Math.random() * 2);
       }
       const tex = new THREE.CanvasTexture(c);
@@ -679,8 +688,7 @@
       return tex;
     }
 
-    const giftTex = createCrinklePurpleTexture();
-    const giftMat = new THREE.MeshLambertMaterial({ map: giftTex });
+    const giftMat = new THREE.MeshLambertMaterial({ map: createCrinklePurpleTexture() });
     const ribbonMat = new THREE.MeshLambertMaterial({ color: 0xa855f7 });
 
     const giftBombGroup = new THREE.Group();
@@ -722,10 +730,7 @@
       strap.position.set(xStrap, 0.14, 0.12);
       dynGroup.add(strap);
     }
-    const bezel = new THREE.Mesh(
-      new THREE.BoxGeometry(1.94, 0.66, 0.14),
-      new THREE.MeshLambertMaterial({ color: 0x111827 })
-    );
+    const bezel = new THREE.Mesh(new THREE.BoxGeometry(1.94, 0.66, 0.14), new THREE.MeshLambertMaterial({ color: 0x111827 }));
     bezel.position.set(0, 0.16, 0.42);
     dynGroup.add(bezel);
 
@@ -734,17 +739,11 @@
     const ledCtx = ledCanvas.getContext('2d');
     const ledTexture = new THREE.CanvasTexture(ledCanvas);
     ledTexture.anisotropy = 1;
-    const ledScreen = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.82, 0.54),
-      new THREE.MeshBasicMaterial({ map: ledTexture })
-    );
+    const ledScreen = new THREE.Mesh(new THREE.PlaneGeometry(1.82, 0.54), new THREE.MeshBasicMaterial({ map: ledTexture }));
     ledScreen.position.set(0, 0.16, 0.50);
     dynGroup.add(ledScreen);
 
-    const buzzer = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.13, 0.13, 0.12, 12),
-      new THREE.MeshLambertMaterial({ color: 0x27272a })
-    );
+    const buzzer = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.12, 12), new THREE.MeshLambertMaterial({ color: 0x27272a }));
     buzzer.rotation.x = Math.PI / 2;
     buzzer.position.set(-0.82, 0.46, 0.44);
     dynGroup.add(buzzer);
@@ -756,10 +755,7 @@
         new THREE.Vector3(-0.56 + i * 0.25, 1.02, 0.56),
         new THREE.Vector3(0.24 + i * 0.14, 0.72, 0.22),
       ]);
-      dynGroup.add(new THREE.Mesh(
-        new THREE.TubeGeometry(curve, 10, 0.028, 6, false),
-        new THREE.MeshLambertMaterial({ color: col })
-      ));
+      dynGroup.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 10, 0.028, 6, false), new THREE.MeshLambertMaterial({ color: col })));
     });
     giftBombGroup.add(dynGroup);
     bombScene.add(giftBombGroup);
@@ -778,7 +774,6 @@
         renderH = Math.min(Math.round(h * dpr), activeShortSide);
         renderW = Math.max(1, Math.round(renderH * aspect));
       }
-
       bombCamera.aspect = aspect;
       bombCamera.updateProjectionMatrix();
       bombRenderer.setPixelRatio(1);
@@ -786,7 +781,7 @@
     }
     resizeBombRenderer();
 
-    // --- GLB Loader (Meshopt) + Pre-Baked Normalization Cache + Object Pool ---
+    // --- GLB Loader + Pre-Baked Normalization Cache + Object Pool ---
     const loader = new GLTFLoader();
     loader.setMeshoptDecoder(MeshoptDecoder);
 
@@ -803,9 +798,7 @@
         n.frustumCulled = true;
         if (n.material) {
           const mats = Array.isArray(n.material) ? n.material : [n.material];
-          for (const m of mats) {
-            if (m.map) m.map.anisotropy = 1;
-          }
+          for (const m of mats) if (m.map) m.map.anisotropy = 1;
         }
       });
     }
@@ -816,7 +809,6 @@
         normCache.set(key, { valid: false, scale: 1, offsetX: 0, offsetY: cfg.liftY || 0, offsetZ: 0, parts: [] });
         return;
       }
-
       const probe = gltf.scene.clone(true);
       probe.rotation.set(0, cfg.yaw || 0, 0);
       probe.updateMatrixWorld(true);
@@ -831,7 +823,6 @@
 
       probe.scale.multiplyScalar(scale);
       probe.updateMatrixWorld(true);
-
       box.setFromObject(probe);
       const center = new THREE.Vector3();
       box.getCenter(center);
@@ -901,7 +892,7 @@
       if (pool.length < maxPool) pool.push(obj);
     }
 
-    // --- Player (Pink Scooter Rasi): Untouched behavior & mixer ---
+    // --- Player (Pink Scooter Rasi): Untouched ---
     const playerRig = new THREE.Group();
     playerRig.position.set(LANES[1], 0, 0);
     scene.add(playerRig);
@@ -920,7 +911,7 @@
       }
     }
 
-    // --- InstancedMesh Scenery Layer (Houses, Trees, Pine Trees, Bushes, Foliage) ---
+    // --- InstancedMesh Scenery ---
     const sceneryChunks = [];
     const CHUNK_LEN = 16;
     const CHUNK_COUNT = IS_MOBILE ? 6 : 9;
@@ -982,8 +973,7 @@
 
       const buckets = new Map(INSTANCED_KEYS.map((k) => [k, []]));
       for (const chunk of sceneryChunks) {
-        const list = chunk.userData.entries || [];
-        for (const item of list) {
+        for (const item of chunk.userData.entries || []) {
           buckets.get(item.key)?.push({ chunk, item });
         }
       }
@@ -992,7 +982,6 @@
         const baked = normCache.get(key);
         const list = buckets.get(key) || [];
         if (!baked || !baked.valid || baked.parts.length === 0 || list.length === 0) continue;
-
         for (const part of baked.parts) {
           const im = new THREE.InstancedMesh(part.geometry, part.material, list.length);
           im.castShadow = false;
@@ -1037,8 +1026,7 @@
             const gltf = await loader.loadAsync('./' + encodeURI(file));
             templates[key] = gltf;
             bakeTemplateNormalization(key, gltf);
-          } catch (err) {
-            console.error('[GLB Load Failed]', key, file, err);
+          } catch (_) {
             templates[key] = null;
           } finally {
             bgLoadedCount++;
@@ -1053,16 +1041,28 @@
           }
         }
       }
-      const workers = Array.from({ length: Math.min(LOAD_CONCURRENCY, queue.length) }, worker);
-      await Promise.all(workers);
+      await Promise.all(Array.from({ length: Math.min(LOAD_CONCURRENCY, queue.length) }, worker));
     }
+
+    // --- State & Shared Birthday Milestone Sync ---
+    function getDeviceId() {
+      let id = localStorage.getItem(DEVICE_ID_KEY);
+      if (!id) {
+        id = 'dev_' + Math.random().toString(36).slice(2, 10) + '_' + Date.now().toString(36);
+        localStorage.setItem(DEVICE_ID_KEY, id);
+      }
+      return id;
+    }
+
+    const deviceId = getDeviceId();
+    let myCakeCount = Math.min(MAX_CAKES_PER_DEVICE, Math.max(0, Number(localStorage.getItem(MY_CAKE_KEY) || '0') || 0));
+    let sharedCakeTotal = Math.max(myCakeCount, Number(localStorage.getItem(SHARED_CACHE_KEY) || '0') || 0);
 
     let state = 'showcase';
     let laneIndex = 1, runTime = 0;
     let hitstopTimer = 0, shakeTimer = 0, soulProgress = 0;
     let birthdayUnlocked = false, spawnTrafficTimer = 0.7, spawnBoneTimer = 0.45;
     let skeletonSpirit = null;
-    let wishCount = Number(localStorage.getItem(WISH_STORAGE_KEY) || '0') || 0;
     const traffic = [], bonePickups = [];
 
     const hudEl = document.getElementById('hud');
@@ -1074,19 +1074,49 @@
     const birthdayPage = document.getElementById('birthday-page');
     const wishCountEl = document.getElementById('wish-count');
     const pipeFill = document.getElementById('pipe-fill');
+    const giveCakeBtn = document.getElementById('give-cake-btn');
+
+    function syncCakeButtonVisibility() {
+      if (myCakeCount >= MAX_CAKES_PER_DEVICE) giveCakeBtn.classList.add('hidden');
+      else giveCakeBtn.classList.remove('hidden');
+    }
 
     function syncMilestones() {
-      wishCountEl.textContent = String(wishCount);
-      document.getElementById('ms-0').classList.toggle('active', wishCount >= 0);
-      document.getElementById('ms-200').classList.toggle('active', wishCount >= 200);
-      document.getElementById('ms-300').classList.toggle('active', wishCount >= 300);
-      const pct = Math.min(100, (wishCount / 300) * 100);
-      pipeFill.style.height = `${pct}%`;
+      const displayTotal = Math.min(MILESTONE_MAX, Math.max(sharedCakeTotal, myCakeCount));
+      wishCountEl.textContent = String(displayTotal);
+      document.getElementById('ms-0').classList.toggle('active', displayTotal >= 0);
+      document.getElementById('ms-300').classList.toggle('active', displayTotal >= 300);
+      document.getElementById('ms-500').classList.toggle('active', displayTotal >= 500);
+      pipeFill.style.height = `${(displayTotal / MILESTONE_MAX) * 100}%`;
+      syncCakeButtonVisibility();
     }
     syncMilestones();
 
-    let colonVisible = true;
-    let lastBombDraw = 0;
+    let db = null, configRef = null, deviceRef = null;
+    if (FIREBASE_CONFIG.apiKey && FIREBASE_CONFIG.projectId) {
+      try {
+        const app = initializeApp(FIREBASE_CONFIG);
+        db = getFirestore(app);
+        configRef = doc(db, 'birthday_config', 'rasi_2027');
+        deviceRef = doc(db, 'birthday_devices', deviceId);
+
+        onSnapshot(configRef, (snap) => {
+          if (!snap.exists()) return;
+          sharedCakeTotal = Math.min(MILESTONE_MAX, Math.max(Number(snap.data().totalCakes || 0), myCakeCount));
+          localStorage.setItem(SHARED_CACHE_KEY, String(sharedCakeTotal));
+          syncMilestones();
+        }, () => {});
+
+        onSnapshot(deviceRef, (snap) => {
+          if (!snap.exists()) return;
+          myCakeCount = Math.min(MAX_CAKES_PER_DEVICE, Number(snap.data().cakesGiven || 0));
+          localStorage.setItem(MY_CAKE_KEY, String(myCakeCount));
+          syncMilestones();
+        }, () => {});
+      } catch (_) {}
+    }
+
+    let colonVisible = true, lastBombDraw = 0;
     function updateTimebomb(force = false) {
       if (!force && state !== 'birthday_page') return;
       const nowMs = performance.now();
@@ -1100,22 +1130,16 @@
       const s = String(Math.floor((diff % 60000) / 1000)).padStart(2, '0');
       const sep = colonVisible ? ':' : ' ';
       colonVisible = !colonVisible;
-      const digitalClock = `${d}${sep}${h}${sep}${m}${sep}${s}`;
 
       ledCtx.fillStyle = '#140306';
       ledCtx.fillRect(0, 0, 1024, 256);
-      ledCtx.strokeStyle = 'rgba(255, 59, 92, 0.07)';
-      ledCtx.lineWidth = 2;
-      for (let x = 0; x < 1024; x += 24) {
-        ledCtx.beginPath(); ledCtx.moveTo(x, 0); ledCtx.lineTo(x, 256); ledCtx.stroke();
-      }
       ledCtx.font = '900 116px "Courier New", ui-monospace, monospace';
       ledCtx.textAlign = 'center';
       ledCtx.textBaseline = 'middle';
       ledCtx.shadowColor = '#ff1e42';
       ledCtx.shadowBlur = 22;
       ledCtx.fillStyle = '#ff2e55';
-      ledCtx.fillText(digitalClock, 512, 134);
+      ledCtx.fillText(`${d}${sep}${h}${sep}${m}${sep}${s}`, 512, 134);
       ledTexture.needsUpdate = true;
     }
 
@@ -1228,17 +1252,24 @@
       }
     }
 
-    document.getElementById('birthday-start-btn').addEventListener('click', () => {
-      startRun({ resetCount: true });
-    });
-
+    document.getElementById('birthday-start-btn').addEventListener('click', () => startRun({ resetCount: true }));
     topBirthdayBtn.addEventListener('click', () => openBirthdayPage());
 
-    document.getElementById('give-cake-btn').addEventListener('click', (e) => {
-      wishCount += 1;
-      localStorage.setItem(WISH_STORAGE_KEY, String(wishCount));
+    let cakeBusy = false;
+    giveCakeBtn.addEventListener('click', async (e) => {
+      if (cakeBusy || myCakeCount >= MAX_CAKES_PER_DEVICE) {
+        syncCakeButtonVisibility();
+        return;
+      }
+      cakeBusy = true;
+
+      myCakeCount = Math.min(MAX_CAKES_PER_DEVICE, myCakeCount + 1);
+      sharedCakeTotal = Math.min(MILESTONE_MAX, sharedCakeTotal + 1);
+      localStorage.setItem(MY_CAKE_KEY, String(myCakeCount));
+      localStorage.setItem(SHARED_CACHE_KEY, String(sharedCakeTotal));
       syncMilestones();
       sfxBirthdayFanfare();
+
       const rect = e.currentTarget.getBoundingClientRect();
       const burstEmojis = ['💕', '🍰', '🎂'];
       const burstCount = IS_MOBILE ? 7 : 12;
@@ -1251,6 +1282,26 @@
         document.body.appendChild(el);
         setTimeout(() => el.remove(), 1300);
       }
+
+      if (db && configRef && deviceRef) {
+        try {
+          await runTransaction(db, async (tx) => {
+            const [cfgSnap, devSnap] = await Promise.all([tx.get(configRef), tx.get(deviceRef)]);
+            const curTotal = cfgSnap.exists() ? Number(cfgSnap.data().totalCakes || 0) : 0;
+            const curDev = devSnap.exists() ? Number(devSnap.data().cakesGiven || 0) : 0;
+            if (curDev >= MAX_CAKES_PER_DEVICE) throw new Error('CAP');
+            tx.set(deviceRef, { cakesGiven: curDev + 1, updatedAt: serverTimestamp() }, { merge: true });
+            tx.set(configRef, { totalCakes: Math.min(MILESTONE_MAX, curTotal + 1) }, { merge: true });
+          });
+        } catch (err) {
+          if (err?.message === 'CAP') {
+            myCakeCount = MAX_CAKES_PER_DEVICE;
+            localStorage.setItem(MY_CAKE_KEY, String(myCakeCount));
+            syncMilestones();
+          }
+        }
+      }
+      cakeBusy = false;
     });
 
     window.addEventListener('keydown', (e) => {
@@ -1284,12 +1335,7 @@
       const dir = Math.random() < 0.55 ? 1 : -1;
       root.position.set(LANES[lane], 0, zPos);
       root.rotation.set(0, dir === -1 ? Math.PI : 0, 0);
-      root.userData = {
-        poolKey: spec.key,
-        halfW: spec.halfW,
-        halfL: spec.halfL,
-        relSpeed: dir === -1 ? 0.58 : 1.0,
-      };
+      root.userData = { poolKey: spec.key, halfW: spec.halfW, halfL: spec.halfL, relSpeed: dir === -1 ? 0.58 : 1.0 };
       scene.add(root);
       traffic.push(root);
     }
@@ -1404,10 +1450,7 @@
             triggerImpact();
             break;
           }
-          if (t.position.z > 18) {
-            releasePooled(poolKey, t);
-            traffic.splice(i, 1);
-          }
+          if (t.position.z > 18) { releasePooled(poolKey, t); traffic.splice(i, 1); }
         }
 
         for (let i = bonePickups.length - 1; i >= 0; i--) {
@@ -1424,10 +1467,7 @@
             bonePickups.splice(i, 1);
             continue;
           }
-          if (b.position.z > 18) {
-            releasePooled('bone', b);
-            bonePickups.splice(i, 1);
-          }
+          if (b.position.z > 18) { releasePooled('bone', b); bonePickups.splice(i, 1); }
         }
 
         const dz = speed * dt;
@@ -1435,10 +1475,7 @@
         for (let i = 0; i < stripeCoords.length; i++) {
           const sc = stripeCoords[i];
           sc.z += dz;
-          if (sc.z > 16) {
-            sc.z -= 152;
-            stripesWrapped = true;
-          }
+          if (sc.z > 16) { sc.z -= 152; stripesWrapped = true; }
         }
         if (dz > 0 || stripesWrapped) syncStripeMatrices();
 
@@ -1446,10 +1483,7 @@
         let wrapped = false;
         for (const c of sceneryChunks) {
           c.position.z += dz;
-          if (c.position.z > 24) {
-            c.position.z -= wrapSpan;
-            wrapped = true;
-          }
+          if (c.position.z > 24) { c.position.z -= wrapSpan; wrapped = true; }
         }
         if (dz > 0 || wrapped) syncInstancedMatrices();
       }
@@ -1462,11 +1496,8 @@
         skeletonSpirit.position.z += dt * 1.9;
         skeletonSpirit.rotation.y += dt * 3.6;
         if (soulProgress >= 1) {
-          if (birthdayUnlocked) {
-            openBirthdayPage();
-          } else {
-            startRun({ resetCount: true });
-          }
+          if (birthdayUnlocked) openBirthdayPage();
+          else startRun({ resetCount: true });
         }
       }
 
@@ -1492,11 +1523,7 @@
       }
     }
 
-    window.addEventListener('resize', () => {
-      resize1080p();
-      resizeBombRenderer();
-    });
-
+    window.addEventListener('resize', () => { resize1080p(); resizeBombRenderer(); });
     requestAnimationFrame(animate);
   </script>
 </body>
