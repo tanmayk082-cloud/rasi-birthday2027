@@ -1,0 +1,1288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Rasi 👻 Birthday — Rasi 3D</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-tap-highlight-color: transparent; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #56ccf2; font-family: system-ui, -apple-system, sans-serif; }
+    #canvas-wrap { position: fixed; inset: 0; }
+
+    #hud {
+      position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
+      display: flex; flex-direction: column; align-items: center; gap: 8px;
+      pointer-events: none; z-index: 15;
+    }
+    #hud.hidden { display: none; }
+    .pill {
+      background: rgba(20, 12, 38, 0.84); color: #fff;
+      border: 2px solid rgba(255,255,255,0.28); border-radius: 999px;
+      padding: 8px 18px; font-weight: 900; font-size: 16px;
+      backdrop-filter: blur(8px); display: flex; gap: 7px; align-items: center;
+      box-shadow: 0 8px 22px rgba(0,0,0,0.28);
+    }
+    .pill.unlocked { border-color: #f5d0fe; color: #fae8ff; }
+
+    #top-birthday-btn {
+      pointer-events: auto;
+      background: transparent; border: none; padding: 2px;
+      font-size: 46px; line-height: 1; cursor: pointer;
+      filter: drop-shadow(0 0 14px rgba(255, 255, 255, 0.95)) drop-shadow(0 0 28px rgba(236, 72, 153, 0.9));
+      animation: giftFloatGlow 1.35s ease-in-out infinite;
+    }
+    #top-birthday-btn.hidden { display: none; }
+    @keyframes giftFloatGlow {
+      0%, 100% { transform: scale(1) translateY(0); filter: drop-shadow(0 0 12px rgba(255,255,255,0.9)) drop-shadow(0 0 24px rgba(236,72,153,0.8)); }
+      50% { transform: scale(1.12) translateY(-3px); filter: drop-shadow(0 0 22px #fff) drop-shadow(0 0 40px rgba(192,132,252,1)); }
+    }
+
+    #bg-load-tag {
+      position: fixed; bottom: 104px; left: 50%; transform: translateX(-50%);
+      z-index: 16; font-size: 11px; color: #f3e8ff;
+      background: rgba(18, 9, 36, 0.65); padding: 4px 12px; border-radius: 999px;
+      border: 1px solid rgba(255,255,255,0.2); pointer-events: none;
+    }
+    #bg-load-tag.hidden { display: none; }
+
+    #context-lost-banner {
+      position: fixed; inset: 0; z-index: 80;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+      background: rgba(15, 6, 32, 0.92); color: #fff; text-align: center; padding: 24px;
+    }
+    #context-lost-banner.hidden { display: none; }
+    #context-lost-banner button {
+      padding: 12px 22px; border-radius: 16px; border: 2px solid #f5d0fe;
+      background: linear-gradient(135deg, #ec4899, #9333ea); color: #fff; font-weight: 900; cursor: pointer;
+    }
+
+    #touch-controls {
+      position: fixed; bottom: 18px; left: 18px; right: 18px;
+      display: flex; justify-content: space-between; z-index: 10; pointer-events: none;
+    }
+    #touch-controls.hidden { display: none; }
+    .lane-btn {
+      pointer-events: auto; width: 74px; height: 74px; border-radius: 22px;
+      border: 3px solid rgba(255,255,255,0.45); background: rgba(28, 16, 54, 0.72);
+      color: #fff; font-size: 28px; font-weight: 900; backdrop-filter: blur(6px);
+    }
+    .lane-btn:active { transform: scale(0.93); background: rgba(255, 77, 109, 0.85); }
+
+    #intro-layer {
+      position: fixed; inset: 0; z-index: 25;
+      display: flex; flex-direction: column; justify-content: flex-end; align-items: center;
+      padding: 28px 20px 38px;
+      background: radial-gradient(circle at 50% 45%, rgba(255,255,255,0.04), rgba(18, 7, 38, 0.52));
+      pointer-events: none;
+    }
+    #intro-layer.hidden { display: none; }
+    .intro-controls {
+      pointer-events: auto; width: 100%; max-width: 390px;
+      display: flex; flex-direction: column; align-items: center;
+    }
+    .birthday-cta {
+      width: 100%; padding: 16px 20px; border-radius: 22px; border: 2px solid #ffd6e7;
+      font-size: 18px; font-weight: 900; cursor: pointer; color: #fff;
+      background: linear-gradient(135deg, #ff4d6d, #b5179e);
+      box-shadow: 0 14px 36px rgba(255, 77, 109, 0.55);
+    }
+
+    /* Mobile-First Birthday Timebomb + Thin Pipe Milestone Track */
+    #birthday-page {
+      position: fixed; inset: 0; z-index: 40;
+      display: flex; align-items: center; justify-content: center; padding: 14px;
+      background: radial-gradient(circle at 50% 25%, #3b0764 0%, #16042b 65%, #090214 100%);
+      overflow-y: auto;
+    }
+    #birthday-page.hidden { display: none; }
+    .birthday-layout {
+      display: flex; flex-direction: row; align-items: center; justify-content: center;
+      gap: 12px; width: 100%; max-width: 520px;
+    }
+    .purple-timebomb-box {
+      position: relative; flex: 1 1 auto; min-width: 0; max-width: 400px;
+      border-radius: 28px; padding: 18px 15px; color: #fff; text-align: center;
+      background: linear-gradient(165deg, #6b21a8 0%, #3b0764 55%, #1e0836 100%);
+      border: 2.5px solid #e9d5ff;
+      box-shadow: 0 24px 70px rgba(0,0,0,0.65), 0 0 42px rgba(192, 132, 252, 0.45);
+    }
+    .bomb-header {
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+      margin-bottom: 10px; flex-wrap: wrap;
+    }
+    .purple-timebomb-box h1 { font-size: 21px; font-weight: 900; }
+    .wish-pill {
+      background: rgba(255,255,255,0.14); border: 1.5px solid #f5d0fe;
+      border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 900;
+    }
+    .bomb-stage-wrap {
+      position: relative; width: 100%; height: 320px; border-radius: 20px;
+      overflow: hidden; margin-bottom: 12px;
+      background: radial-gradient(circle at 50% 35%, #f5f3ff 0%, #ddd6fe 48%, #581c87 100%);
+      border: 2px solid rgba(240, 171, 252, 0.65);
+    }
+    #bomb-canvas-wrap { position: absolute; inset: 0; }
+    .give-cake-btn {
+      width: 100%; padding: 14px 16px; border-radius: 18px; border: 2px solid #fbcfe8;
+      font-size: 16px; font-weight: 900; cursor: pointer;
+      background: linear-gradient(135deg, #ec4899, #db2777, #9333ea); color: #fff;
+      box-shadow: 0 10px 28px rgba(236, 72, 153, 0.5);
+      transition: transform 0.14s ease;
+    }
+    .give-cake-btn:active { transform: scale(0.96); }
+
+    .pipe-rail {
+      position: relative; width: 70px; height: 348px; flex-shrink: 0;
+      display: flex; flex-direction: column-reverse; justify-content: space-between;
+      align-items: center; padding: 10px 0 16px;
+    }
+    .pipe-tube {
+      position: absolute; top: 38px; bottom: 26px; left: 50%; transform: translateX(-50%);
+      width: 8px; border-radius: 999px;
+      background: linear-gradient(90deg, #4c1d95, #8b5cf6 50%, #3b0764);
+      border: 1px solid rgba(245, 208, 254, 0.35);
+      overflow: hidden;
+    }
+    .pipe-fill {
+      position: absolute; left: 0; right: 0; bottom: 0; height: 0%;
+      background: linear-gradient(180deg, #fef08a, #f472b6);
+      box-shadow: 0 0 12px #f472b6;
+      transition: height 0.25s ease;
+    }
+    .pipe-node {
+      position: relative; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: 3px;
+    }
+    .pipe-dot {
+      width: 18px; height: 18px; border-radius: 999px;
+      background: #2e1065; border: 2.5px solid #c084fc;
+      transition: transform 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+    }
+    .pipe-node.active .pipe-dot {
+      background: #f472b6; border-color: #fff; transform: scale(1.18);
+      box-shadow: 0 0 12px #f472b6;
+    }
+    .pipe-reward {
+      display: flex; flex-direction: column; align-items: center; line-height: 1;
+      filter: drop-shadow(0 0 8px rgba(250, 204, 21, 0.55));
+      transition: transform 0.25s ease, filter 0.25s ease;
+    }
+    .pipe-crown { font-size: 16px; margin-bottom: -3px; }
+    .pipe-bike { font-size: 28px; }
+    .pipe-node.active .pipe-reward {
+      transform: scale(1.14);
+      filter: drop-shadow(0 0 12px #fde047) drop-shadow(0 0 24px #ec4899);
+      animation: bikeGlowPulse 1.4s ease-in-out infinite;
+    }
+    @keyframes bikeGlowPulse {
+      0%, 100% { filter: drop-shadow(0 0 10px #fde047) drop-shadow(0 0 20px #ec4899); }
+      50% { filter: drop-shadow(0 0 18px #fff) drop-shadow(0 0 32px #f472b6); }
+    }
+    .pipe-val {
+      font-size: 11px; font-weight: 900; color: #f5d0fe;
+      text-shadow: 0 1px 4px rgba(0,0,0,0.8);
+    }
+
+    @media (max-width: 430px) {
+      .birthday-layout { gap: 8px; }
+      .pipe-rail { width: 58px; height: 318px; }
+      .bomb-stage-wrap { height: 290px; }
+    }
+
+    .floating-burst {
+      position: fixed; pointer-events: none; z-index: 60;
+      font-size: 28px; animation: floatBurst 1.25s ease-out forwards;
+    }
+    @keyframes floatBurst {
+      0% { opacity: 1; transform: translate(-50%, 0) scale(0.75) rotate(0deg); }
+      100% { opacity: 0; transform: translate(-50%, -135px) scale(1.45) rotate(16deg); }
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-wrap"></div>
+
+  <div id="hud" class="hidden">
+    <div class="pill" id="haddi-pill">
+      <span>🦴</span><b id="haddi-count">0</b>
+    </div>
+    <button id="top-birthday-btn" class="hidden" aria-label="Birthday Box">🎁</button>
+  </div>
+
+  <div id="bg-load-tag">Loading GLB world in background… <span id="bg-progress">0/12</span></div>
+
+  <div id="context-lost-banner" class="hidden">
+    <h2>Graphics Context Reset</h2>
+    <p>Mobile GPU memory was reclaimed. Tap to reload smoothly.</p>
+    <button id="reload-context-btn">Reload Game</button>
+  </div>
+
+  <div id="intro-layer">
+    <div class="intro-controls">
+      <button class="birthday-cta" id="birthday-start-btn">to See Rasi 👻 Birthday</button>
+    </div>
+  </div>
+
+  <div id="touch-controls" class="hidden">
+    <button class="lane-btn" id="btn-left" aria-label="Move Left">◀</button>
+    <button class="lane-btn" id="btn-right" aria-label="Move Right">▶</button>
+  </div>
+
+  <section id="birthday-page" class="hidden" aria-label="Rasi Birthday Timebomb">
+    <div class="birthday-layout">
+      <div class="purple-timebomb-box">
+        <div class="bomb-header">
+          <h1>Rasi 👻 Birthday</h1>
+          <div class="wish-pill">🎂 <span id="wish-count">0</span></div>
+        </div>
+        <div class="bomb-stage-wrap">
+          <div id="bomb-canvas-wrap"></div>
+        </div>
+        <button class="give-cake-btn" id="give-cake-btn">Give Cake🍰</button>
+      </div>
+
+      <aside class="pipe-rail" aria-label="Cake Milestones">
+        <div class="pipe-tube">
+          <div class="pipe-fill" id="pipe-fill"></div>
+        </div>
+        <div class="pipe-node" id="ms-0">
+          <div class="pipe-dot"></div>
+          <span class="pipe-val">0</span>
+        </div>
+        <div class="pipe-node" id="ms-200">
+          <div class="pipe-dot"></div>
+          <span class="pipe-val">200</span>
+        </div>
+        <div class="pipe-node" id="ms-300">
+          <div class="pipe-reward" aria-label="Crowned Bike Reward">
+            <span class="pipe-crown">👑</span>
+            <span class="pipe-bike">🏍️</span>
+          </div>
+          <span class="pipe-val">300</span>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://unpkg.com/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+
+    const IS_MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.innerWidth < 768;
+    const MAX_DPR = IS_MOBILE ? 1.25 : 2;
+    const LOAD_CONCURRENCY = IS_MOBILE ? 2 : 4;
+
+    const FILES = {
+      player: 'Pink Scooter Rasi.glb',
+      redCar: 'Red Car.glb',
+      blueCar: 'Blue Car.glb',
+      truck: 'Indian Cargo Truck.glb',
+      rickshaw: 'Rickshaw.glb',
+      blueHouse: 'blue house.glb',
+      redHouse: 'Red house.glb',
+      foliage: 'stylized_foliage.glb',
+      bush: 'stylized_bush.glb',
+      pineTree: 'pine_tree.glb',
+      tree: 'tree.glb',
+      bone: 'bone.glb',
+    };
+
+    const AUDIO_FILES = {
+      bone: 'freesound_community-big-crunch-2-90138.mp3',
+      deaths: [
+        'freesound_community-high-pitched-ah2-82634.mp3',
+        'freesound_community-sheep-1-89229.mp3',
+        'goofy_honk.mp3',
+        'ny-video-online-audio-converter.mp3',
+      ],
+    };
+
+    const PLAYER_BASE_YAW = THREE.MathUtils.degToRad(230);
+
+    const ASSET_CFG = {
+      player:    { targetHeight: 2.2,  yaw: 0,           liftY: 0.06 },
+      redCar:    { targetHeight: 1.75, yaw: 0,           liftY: 0.14 },
+      blueCar:   { targetHeight: 1.85, yaw: Math.PI / 2, liftY: 0.42 },
+      truck:     { targetHeight: 3.3,  yaw: Math.PI / 2, liftY: 0.24 },
+      rickshaw:  { targetHeight: 1.95, yaw: Math.PI / 2, liftY: 0.20 },
+      blueHouse: { targetHeight: 5.2,  yaw: 0,           liftY: 0.02 },
+      redHouse:  { targetHeight: 5.2,  yaw: 0,           liftY: 0.02 },
+      tree:      { targetHeight: 4.4,  yaw: 0,           liftY: 0.02 },
+      pineTree:  { targetHeight: 4.6,  yaw: 0,           liftY: 0.02 },
+      bush:      { targetHeight: 1.45, yaw: 0,           liftY: 0.02 },
+      foliage:   { targetHeight: 1.65, yaw: 0,           liftY: 0.02 },
+      bone:      { maxDim: 1.65,       yaw: 0,           liftY: 0.0 },
+    };
+
+    const LANES = [-3.0, 0, 3.0];
+    const ROAD_HALF_W = 6.1;
+    const ESCALATION_TIME = 60.0;
+    const TARGET_HADDI = 50;
+    const TIMEBOMB_TARGET = new Date(2027, 0, 5, 0, 0, 0);
+    const WISH_STORAGE_KEY = 'rasi_birthday_cake_wishes_v1';
+
+    let audioCtx = null;
+    let engineOsc = null;
+    let engineGain = null;
+    let haddiCount = 0;
+
+    const customSfx = {
+      bonePool: [],
+      boneIdx: 0,
+      deathPools: [],
+      lastDeathIdx: -1,
+    };
+
+    function createAudioPool(filename, size) {
+      const pool = [];
+      for (let i = 0; i < size; i++) {
+        const audio = new Audio('./' + encodeURI(filename));
+        audio.preload = i === 0 ? 'auto' : 'metadata';
+        audio.playsInline = true;
+        audio.addEventListener('error', () => {
+          console.warn('[Audio load failed]', filename);
+        });
+        pool.push(audio);
+      }
+      return pool;
+    }
+
+    function initCustomAudio() {
+      if (AUDIO_FILES.bone) customSfx.bonePool = createAudioPool(AUDIO_FILES.bone, 1);
+      customSfx.deathPools = (AUDIO_FILES.deaths || []).map((f) => createAudioPool(f, 1));
+    }
+    initCustomAudio();
+
+    function ensureAudio() {
+      if (!audioCtx) {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (Ctx) audioCtx = new Ctx();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+      if (audioCtx && !engineOsc) {
+        engineOsc = audioCtx.createOscillator();
+        const filter = audioCtx.createBiquadFilter();
+        engineGain = audioCtx.createGain();
+        engineOsc.type = 'sawtooth';
+        engineOsc.frequency.value = 72;
+        filter.type = 'lowpass';
+        filter.frequency.value = 210;
+        engineGain.gain.value = 0.0001;
+        engineOsc.connect(filter);
+        filter.connect(engineGain);
+        engineGain.connect(audioCtx.destination);
+        engineOsc.start();
+      }
+    }
+
+    function setEngineActive(active, escalated = false) {
+      if (!audioCtx || !engineGain || !engineOsc) return;
+      const now = audioCtx.currentTime;
+      engineOsc.frequency.setTargetAtTime(escalated ? 128 : 84, now, 0.15);
+      engineGain.gain.setTargetAtTime(active ? 0.032 : 0.0001, now, 0.12);
+    }
+
+    function sfxLaneSlide(dir) {
+      ensureAudio();
+      if (!audioCtx) return;
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(dir < 0 ? 420 : 310, now);
+      osc.frequency.exponentialRampToValueAtTime(dir < 0 ? 250 : 520, now + 0.11);
+      gain.gain.setValueAtTime(0.09, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.start(now); osc.stop(now + 0.12);
+    }
+
+    function sfxHaddiChime(comboIndex) {
+      ensureAudio();
+      if (!audioCtx) return;
+      const scale = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5];
+      const base = scale[comboIndex % scale.length];
+      const now = audioCtx.currentTime;
+      for (const [mult, delay, vol] of [[1, 0, 0.09], [1.5, 0.045, 0.055]]) {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(base * mult, now + delay);
+        gain.gain.setValueAtTime(vol, now + delay);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.19);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(now + delay); osc.stop(now + delay + 0.2);
+      }
+    }
+
+    function sfxCrashHorn() {
+      ensureAudio();
+      if (!audioCtx) return;
+      const now = audioCtx.currentTime;
+      for (const freq of [390, 492]) {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(freq, now);
+        osc.frequency.exponentialRampToValueAtTime(freq * 0.62, now + 0.34);
+        gain.gain.setValueAtTime(0.055, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(now); osc.stop(now + 0.37);
+      }
+    }
+
+    function playBoneSfx() {
+      ensureAudio();
+      if (customSfx.bonePool.length > 0) {
+        const clip = customSfx.bonePool[customSfx.boneIdx % customSfx.bonePool.length];
+        customSfx.boneIdx += 1;
+        if (clip.readyState >= 2) {
+          clip.currentTime = 0;
+          clip.volume = 0.85;
+          clip.play().catch(() => sfxHaddiChime(haddiCount));
+          return;
+        }
+      }
+      sfxHaddiChime(haddiCount);
+    }
+
+    function playDeathSfx() {
+      ensureAudio();
+      const readyPools = customSfx.deathPools.filter((p) => p[0] && p[0].readyState >= 2);
+      if (readyPools.length > 0) {
+        let idx = Math.floor(Math.random() * readyPools.length);
+        if (readyPools.length > 1 && idx === customSfx.lastDeathIdx) {
+          idx = (idx + 1) % readyPools.length;
+        }
+        customSfx.lastDeathIdx = idx;
+        const clip = readyPools[idx][0];
+        clip.currentTime = 0;
+        clip.volume = 0.95;
+        clip.play().catch(() => sfxCrashHorn());
+        return;
+      }
+      sfxCrashHorn();
+    }
+
+    function sfxBirthdayFanfare() {
+      ensureAudio();
+      if (!audioCtx) return;
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      const now = audioCtx.currentTime;
+      notes.forEach((f, idx) => {
+        const t = now + idx * 0.11;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, t);
+        gain.gain.setValueAtTime(0.11, t);
+        gain.gain.exponentialRampToValueAtTime(0.001, t + 0.45);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(t); osc.stop(t + 0.46);
+      });
+    }
+
+    // --- Main Game Three.js Scene ---
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x6ad5ff);
+    scene.fog = new THREE.Fog(0x8ce2ff, 40, 138);
+
+    const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 240);
+    camera.position.set(0, 3.6, 6.4);
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: !IS_MOBILE,
+      powerPreference: 'high-performance',
+    });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_DPR));
+    renderer.shadowMap.enabled = !IS_MOBILE;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    document.getElementById('canvas-wrap').appendChild(renderer.domElement);
+
+    const contextLostBanner = document.getElementById('context-lost-banner');
+    let contextLost = false;
+    renderer.domElement.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      contextLost = true;
+      setEngineActive(false);
+      contextLostBanner.classList.remove('hidden');
+    }, false);
+    document.getElementById('reload-context-btn').addEventListener('click', () => {
+      window.location.reload();
+    });
+
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x48a860, 1.45));
+    const dirLight = new THREE.DirectionalLight(0xfff6d6, 1.85);
+    dirLight.position.set(14, 26, 12);
+    dirLight.castShadow = !IS_MOBILE;
+    scene.add(dirLight);
+    const fillLight = new THREE.DirectionalLight(0xffe0f0, 0.95);
+    fillLight.position.set(-8, 8, 16);
+    scene.add(fillLight);
+
+    const grassGround = new THREE.Mesh(
+      new THREE.PlaneGeometry(200, 240),
+      new THREE.MeshStandardMaterial({ color: 0x57c454, roughness: 0.92 })
+    );
+    grassGround.rotation.x = -Math.PI / 2;
+    grassGround.position.set(0, -0.25, -65);
+    scene.add(grassGround);
+
+    const road = new THREE.Mesh(
+      new THREE.BoxGeometry(ROAD_HALF_W * 2, 0.35, 200),
+      new THREE.MeshStandardMaterial({ color: 0x36394a, roughness: 0.85 })
+    );
+    road.position.set(0, -0.15, -65);
+    scene.add(road);
+
+    const curbMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.8 });
+    for (const side of [-1, 1]) {
+      const curb = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.22, 200), curbMat);
+      curb.position.set(side * (ROAD_HALF_W + 0.12), 0.02, -65);
+      scene.add(curb);
+    }
+
+    const stripes = [];
+    const stripeMat = new THREE.MeshBasicMaterial({ color: 0xffe66d });
+    for (let z = 12; z > -145; z -= 8) {
+      for (const x of [-1.5, 1.5]) {
+        const s = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.05, 3.6), stripeMat);
+        s.position.set(x, 0.05, z);
+        scene.add(s);
+        stripes.push(s);
+      }
+    }
+
+    const clouds = [];
+    const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 });
+    const cloudGeo = new THREE.SphereGeometry(1.8, 8, 8);
+    for (let i = 0; i < (IS_MOBILE ? 8 : 12); i++) {
+      const c = new THREE.Group();
+      for (let p = 0; p < 3; p++) {
+        const puff = new THREE.Mesh(cloudGeo, cloudMat);
+        const s = 1.15 - p * 0.22;
+        puff.scale.set(s, s, s);
+        puff.position.set((p - 1) * 1.8, (p % 2) * 0.4, 0);
+        c.add(puff);
+      }
+      c.position.set((Math.random() - 0.5) * 70, 18 + Math.random() * 8, -20 - i * 14);
+      scene.add(c);
+      clouds.push(c);
+    }
+
+    // --- 3D Purple Gift-Box Timebomb ---
+    const bombWrap = document.getElementById('bomb-canvas-wrap');
+    const bombScene = new THREE.Scene();
+    const bombCamera = new THREE.PerspectiveCamera(36, 400 / 320, 0.1, 60);
+    bombCamera.position.set(0.12, 1.82, 7.35);
+    bombCamera.lookAt(0, 0.08, 0);
+
+    const bombRenderer = new THREE.WebGLRenderer({ antialias: !IS_MOBILE, alpha: true });
+    bombRenderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, MAX_DPR));
+    bombRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+    bombRenderer.toneMappingExposure = 1.15;
+    bombWrap.appendChild(bombRenderer.domElement);
+
+    bombScene.add(new THREE.HemisphereLight(0xffffff, 0x581c87, 1.55));
+    const bombDir = new THREE.DirectionalLight(0xfff7ed, 1.9);
+    bombDir.position.set(4, 7, 5);
+    bombScene.add(bombDir);
+
+    function createCrinklePurpleTexture() {
+      const c = document.createElement('canvas');
+      c.width = 128; c.height = 128;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#6d28d9';
+      ctx.fillRect(0, 0, 128, 128);
+      for (let i = 0; i < 900; i++) {
+        const x = Math.random() * 128;
+        const y = Math.random() * 128;
+        const v = Math.random();
+        ctx.fillStyle = v > 0.5 ? 'rgba(216,180,254,0.14)' : 'rgba(30,7,68,0.18)';
+        ctx.fillRect(x, y, 2 + Math.random() * 3, 1 + Math.random() * 2);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(2, 2);
+      return tex;
+    }
+
+    const giftTex = createCrinklePurpleTexture();
+    const giftMat = new THREE.MeshStandardMaterial({ map: giftTex, roughness: 0.78 });
+    const ribbonMat = new THREE.MeshStandardMaterial({ color: 0xa855f7, roughness: 0.42, metalness: 0.15 });
+
+    const giftBombGroup = new THREE.Group();
+    giftBombGroup.add(new THREE.Mesh(new THREE.BoxGeometry(2.35, 2.05, 2.35), giftMat));
+    const lidBox = new THREE.Mesh(new THREE.BoxGeometry(2.52, 0.46, 2.52), giftMat);
+    lidBox.position.y = 1.08;
+    giftBombGroup.add(lidBox);
+    const ribA = new THREE.Mesh(new THREE.BoxGeometry(0.42, 2.56, 2.58), ribbonMat);
+    ribA.position.y = 0.08;
+    giftBombGroup.add(ribA);
+    const ribB = new THREE.Mesh(new THREE.BoxGeometry(2.58, 2.56, 0.42), ribbonMat);
+    ribB.position.y = 0.08;
+    giftBombGroup.add(ribB);
+
+    const bowGroup = new THREE.Group();
+    bowGroup.position.set(0, 1.56, 0);
+    for (const side of [-1, 1]) {
+      const loop = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.13, 8, 16), ribbonMat);
+      loop.scale.set(1.25, 0.72, 0.8);
+      loop.position.set(side * 0.44, 0.04, 0);
+      loop.rotation.y = side * 0.35;
+      bowGroup.add(loop);
+    }
+    bowGroup.add(new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 10), ribbonMat));
+    giftBombGroup.add(bowGroup);
+
+    const dynGroup = new THREE.Group();
+    dynGroup.position.set(0, -0.22, 1.24);
+    const stickMat = new THREE.MeshStandardMaterial({ color: 0xb93822, roughness: 0.72 });
+    const strapMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.65 });
+    for (const [sx, sy] of [[-0.46, 0.38], [0.46, 0.38], [-0.68, -0.06], [0, -0.06], [0.68, -0.06]]) {
+      const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 2.02, 10), stickMat);
+      stick.rotation.z = Math.PI / 2;
+      stick.position.set(sx, sy, 0.08);
+      dynGroup.add(stick);
+    }
+    for (const xStrap of [-0.74, 0.74]) {
+      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.04, 0.68), strapMat);
+      strap.position.set(xStrap, 0.14, 0.12);
+      dynGroup.add(strap);
+    }
+    const bezel = new THREE.Mesh(
+      new THREE.BoxGeometry(1.94, 0.66, 0.14),
+      new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.45, metalness: 0.3 })
+    );
+    bezel.position.set(0, 0.16, 0.42);
+    dynGroup.add(bezel);
+
+    const ledCanvas = document.createElement('canvas');
+    ledCanvas.width = 1024; ledCanvas.height = 256;
+    const ledCtx = ledCanvas.getContext('2d');
+    const ledTexture = new THREE.CanvasTexture(ledCanvas);
+    ledTexture.anisotropy = IS_MOBILE ? 1 : 4;
+    const ledScreen = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.82, 0.54),
+      new THREE.MeshBasicMaterial({ map: ledTexture })
+    );
+    ledScreen.position.set(0, 0.16, 0.50);
+    dynGroup.add(ledScreen);
+
+    const buzzer = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.13, 0.13, 0.12, 12),
+      new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.5 })
+    );
+    buzzer.rotation.x = Math.PI / 2;
+    buzzer.position.set(-0.82, 0.46, 0.44);
+    dynGroup.add(buzzer);
+
+    const wireColors = [0xef4444, 0xeab308, 0x2563eb];
+    wireColors.forEach((col, i) => {
+      const curve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(-0.42 + i * 0.18, 0.52, 0.42),
+        new THREE.Vector3(-0.56 + i * 0.25, 1.02, 0.56),
+        new THREE.Vector3(0.24 + i * 0.14, 0.72, 0.22),
+      ]);
+      dynGroup.add(new THREE.Mesh(
+        new THREE.TubeGeometry(curve, 12, 0.028, 6, false),
+        new THREE.MeshStandardMaterial({ color: col, roughness: 0.5 })
+      ));
+    });
+    giftBombGroup.add(dynGroup);
+    bombScene.add(giftBombGroup);
+
+    function resizeBombRenderer() {
+      const w = bombWrap.clientWidth || 340;
+      const h = bombWrap.clientHeight || 310;
+      bombCamera.aspect = w / h;
+      bombCamera.updateProjectionMatrix();
+      bombRenderer.setSize(w, h);
+    }
+    resizeBombRenderer();
+
+    // --- GLB Loader (Meshopt) + Object Pool ---
+    const loader = new GLTFLoader();
+    loader.setMeshoptDecoder(MeshoptDecoder);
+
+    const templates = {};
+    const pools = new Map();
+    const mixers = [];
+
+    function optimizeSceneGraph(root) {
+      root.traverse((n) => {
+        if (!n.isMesh) return;
+        n.castShadow = !IS_MOBILE;
+        n.receiveShadow = !IS_MOBILE;
+        n.frustumCulled = true;
+        if (n.material) {
+          const mats = Array.isArray(n.material) ? n.material : [n.material];
+          for (const m of mats) {
+            if (IS_MOBILE && m.map) m.map.anisotropy = 1;
+          }
+        }
+      });
+    }
+
+    function buildNormalizedClone(key, override = {}) {
+      const cfg = { ...(ASSET_CFG[key] || {}), ...override };
+      const gltf = templates[key];
+      const holder = new THREE.Group();
+
+      if (gltf && gltf.scene) {
+        const inner = gltf.scene.clone(true);
+        inner.rotation.set(0, cfg.yaw || 0, 0);
+        inner.updateMatrixWorld(true);
+
+        const box = new THREE.Box3().setFromObject(inner);
+        const size = new THREE.Vector3();
+        box.getSize(size);
+
+        let scale = 1;
+        if (cfg.maxDim) scale = cfg.maxDim / Math.max(size.x, size.y, size.z, 0.001);
+        else if (cfg.targetHeight) scale = size.y > 0.001 ? cfg.targetHeight / size.y : 1;
+        inner.scale.multiplyScalar(scale);
+        inner.updateMatrixWorld(true);
+
+        box.setFromObject(inner);
+        const center = new THREE.Vector3();
+        box.getCenter(center);
+        inner.position.x -= center.x;
+        inner.position.z -= center.z;
+        inner.position.y -= box.min.y;
+        inner.position.y += (cfg.liftY || 0);
+
+        optimizeSceneGraph(inner);
+        holder.add(inner);
+        return { root: holder, animations: gltf.animations || [] };
+      }
+
+      const h = cfg.targetHeight || cfg.maxDim || 1.5;
+      const boxMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(1.4, h, 2.2),
+        new THREE.MeshStandardMaterial({ color: cfg.fallbackColor || 0xff5577 })
+      );
+      boxMesh.position.y = h * 0.5 + (cfg.liftY || 0);
+      holder.add(boxMesh);
+      return { root: holder, animations: [] };
+    }
+
+    function acquirePooled(key, fallbackColor) {
+      const pool = pools.get(key);
+      if (pool && pool.length > 0) {
+        const obj = pool.pop();
+        obj.visible = true;
+        return obj;
+      }
+      return buildNormalizedClone(key, { fallbackColor }).root;
+    }
+
+    function releasePooled(key, obj) {
+      if (!obj) return;
+      obj.visible = false;
+      scene.remove(obj);
+      if (!pools.has(key)) pools.set(key, []);
+      const pool = pools.get(key);
+      const maxPool = IS_MOBILE ? 5 : 10;
+      if (pool.length < maxPool) pool.push(obj);
+    }
+
+    const playerRig = new THREE.Group();
+    playerRig.position.set(LANES[1], 0, 0);
+    scene.add(playerRig);
+    let playerModelRoot = null;
+
+    function attachPlayerModel() {
+      if (playerModelRoot) playerRig.remove(playerModelRoot);
+      const pData = buildNormalizedClone('player', { fallbackColor: 0xff4d6d });
+      pData.root.rotation.y = PLAYER_BASE_YAW;
+      playerModelRoot = pData.root;
+      playerRig.add(playerModelRoot);
+      if (pData.animations.length) {
+        const mixer = new THREE.AnimationMixer(pData.root);
+        mixer.clipAction(pData.animations[0]).play();
+        mixers.push(mixer);
+      }
+    }
+
+    const sceneryChunks = [];
+    const CHUNK_LEN = 15;
+    const CHUNK_COUNT = IS_MOBILE ? 8 : 10;
+
+    function populateChunk(chunk) {
+      chunk.clear();
+      for (const side of [-1, 1]) {
+        if (Math.random() > 0.22) {
+          const hKey = Math.random() < 0.5 ? 'redHouse' : 'blueHouse';
+          const house = buildNormalizedClone(hKey, { fallbackColor: hKey === 'redHouse' ? 0xef4444 : 0x3b82f6 }).root;
+          house.position.set(side * (10.6 + Math.random() * 3.2), 0, (Math.random() - 0.5) * 4.5);
+          house.rotation.y = (side > 0 ? -Math.PI / 2 : Math.PI / 2) + (Math.random() - 0.5) * 0.26;
+          chunk.add(house);
+        }
+        const treeCount = IS_MOBILE ? 1 : (Math.random() < 0.65 ? 2 : 1);
+        for (let t = 0; t < treeCount; t++) {
+          const tKey = Math.random() < 0.55 ? 'tree' : 'pineTree';
+          const tree = buildNormalizedClone(tKey, { targetHeight: 3.9 + Math.random() * 1.6, fallbackColor: 0x2ecc71 }).root;
+          tree.position.set(side * (7.8 + Math.random() * 2.1), 0, (t === 0 ? -4.2 : 4.2) + (Math.random() - 0.5) * 2.8);
+          tree.rotation.y = Math.random() * Math.PI * 2;
+          chunk.add(tree);
+        }
+        const bushOffsets = IS_MOBILE ? [-5.5, 0, 5.5] : [-6.4, -3.2, 0.0, 3.2, 6.4];
+        for (const zOff of bushOffsets) {
+          if (Math.random() < 0.14) continue;
+          const bKey = Math.random() < 0.45 ? 'foliage' : 'bush';
+          const bush = buildNormalizedClone(bKey, { targetHeight: 1.2 + Math.random() * 0.75, fallbackColor: 0x27ae60 }).root;
+          bush.position.set(side * (6.75 + Math.random() * 1.15), 0, zOff + (Math.random() - 0.5) * 1.1);
+          bush.rotation.y = Math.random() * Math.PI * 2;
+          chunk.add(bush);
+        }
+      }
+    }
+
+    let sceneryRebuildTimer = null;
+    function scheduleSceneryRebuild() {
+      if (sceneryRebuildTimer) clearTimeout(sceneryRebuildTimer);
+      sceneryRebuildTimer = setTimeout(() => {
+        for (const c of sceneryChunks) populateChunk(c);
+      }, 180);
+    }
+
+    let bgLoadedCount = 0;
+    const totalAssets = Object.keys(FILES).length;
+    const bgTag = document.getElementById('bg-load-tag');
+    const bgProgressEl = document.getElementById('bg-progress');
+    const sceneryKeys = new Set(['blueHouse', 'redHouse', 'tree', 'pineTree', 'bush', 'foliage']);
+
+    async function loadAssetsInBackground() {
+      const queue = Object.entries(FILES);
+      async function worker() {
+        while (queue.length > 0) {
+          const [key, file] = queue.shift();
+          try {
+            templates[key] = await loader.loadAsync('./' + encodeURI(file));
+          } catch (err) {
+            console.error('[GLB Load Failed]', key, file, err);
+            templates[key] = null;
+          } finally {
+            bgLoadedCount++;
+            bgProgressEl.textContent = `${bgLoadedCount}/${totalAssets}`;
+            if (key === 'player') attachPlayerModel();
+            if (sceneryKeys.has(key)) scheduleSceneryRebuild();
+            if (bgLoadedCount === totalAssets) {
+              setTimeout(() => bgTag.classList.add('hidden'), 900);
+            }
+            if (IS_MOBILE) await new Promise((r) => setTimeout(r, 30));
+          }
+        }
+      }
+      const workers = Array.from({ length: Math.min(LOAD_CONCURRENCY, queue.length) }, worker);
+      await Promise.all(workers);
+    }
+
+    let state = 'showcase';
+    let laneIndex = 1, runTime = 0;
+    let hitstopTimer = 0, shakeTimer = 0, soulProgress = 0;
+    let birthdayUnlocked = false, spawnTrafficTimer = 0.7, spawnBoneTimer = 0.45;
+    let skeletonSpirit = null;
+    let wishCount = Number(localStorage.getItem(WISH_STORAGE_KEY) || '0') || 0;
+    const traffic = [], bonePickups = [];
+
+    const hudEl = document.getElementById('hud');
+    const haddiEl = document.getElementById('haddi-count');
+    const haddiPill = document.getElementById('haddi-pill');
+    const introLayer = document.getElementById('intro-layer');
+    const touchControls = document.getElementById('touch-controls');
+    const topBirthdayBtn = document.getElementById('top-birthday-btn');
+    const birthdayPage = document.getElementById('birthday-page');
+    const wishCountEl = document.getElementById('wish-count');
+    const pipeFill = document.getElementById('pipe-fill');
+
+    function syncMilestones() {
+      wishCountEl.textContent = String(wishCount);
+      document.getElementById('ms-0').classList.toggle('active', wishCount >= 0);
+      document.getElementById('ms-200').classList.toggle('active', wishCount >= 200);
+      document.getElementById('ms-300').classList.toggle('active', wishCount >= 300);
+      const pct = Math.min(100, (wishCount / 300) * 100);
+      pipeFill.style.height = `${pct}%`;
+    }
+    syncMilestones();
+
+    let colonVisible = true;
+    function updateTimebomb() {
+      const diff = Math.max(0, TIMEBOMB_TARGET.getTime() - Date.now());
+      const d = String(Math.floor(diff / 86400000)).padStart(2, '0');
+      const h = String(Math.floor((diff % 86400000) / 3600000)).padStart(2, '0');
+      const m = String(Math.floor((diff % 3600000) / 60000)).padStart(2, '0');
+      const s = String(Math.floor((diff % 60000) / 1000)).padStart(2, '0');
+      const sep = colonVisible ? ':' : ' ';
+      colonVisible = !colonVisible;
+      const digitalClock = `${d}${sep}${h}${sep}${m}${sep}${s}`;
+
+      ledCtx.fillStyle = '#140306';
+      ledCtx.fillRect(0, 0, 1024, 256);
+      ledCtx.strokeStyle = 'rgba(255, 59, 92, 0.07)';
+      ledCtx.lineWidth = 2;
+      for (let x = 0; x < 1024; x += 24) {
+        ledCtx.beginPath(); ledCtx.moveTo(x, 0); ledCtx.lineTo(x, 256); ledCtx.stroke();
+      }
+      ledCtx.font = '900 116px "Courier New", ui-monospace, monospace';
+      ledCtx.textAlign = 'center';
+      ledCtx.textBaseline = 'middle';
+      ledCtx.shadowColor = '#ff1e42';
+      ledCtx.shadowBlur = 22;
+      ledCtx.fillStyle = '#ff2e55';
+      ledCtx.fillText(digitalClock, 512, 134);
+      ledTexture.needsUpdate = true;
+    }
+    setInterval(updateTimebomb, 1000);
+    updateTimebomb();
+
+    function syncHud() {
+      haddiEl.textContent = `${haddiCount}`;
+      if (birthdayUnlocked) {
+        haddiPill.classList.add('unlocked');
+        topBirthdayBtn.classList.remove('hidden');
+      } else {
+        haddiPill.classList.remove('unlocked');
+        topBirthdayBtn.classList.add('hidden');
+      }
+    }
+
+    function spawnSkeletonSpirit(origin) {
+      if (skeletonSpirit) scene.remove(skeletonSpirit);
+      const g = new THREE.Group();
+      const boneMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0xc4b5fd, emissiveIntensity: 0.35, roughness: 0.4 });
+      const darkMat = new THREE.MeshBasicMaterial({ color: 0x1e1b4b });
+      const wispMat = new THREE.MeshBasicMaterial({ color: 0xe9d5ff, transparent: true, opacity: 0.72 });
+
+      const skull = new THREE.Mesh(new THREE.SphereGeometry(0.52, 12, 12), boneMat);
+      skull.position.set(0, 0.55, 0);
+      g.add(skull);
+      const jaw = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.28, 0.52), boneMat);
+      jaw.position.set(0, 0.14, 0.08);
+      g.add(jaw);
+      for (const side of [-1, 1]) {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), darkMat);
+        eye.position.set(side * 0.19, 0.58, 0.43);
+        g.add(eye);
+      }
+      const nose = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.16, 4), darkMat);
+      nose.rotation.x = Math.PI;
+      nose.position.set(0, 0.42, 0.47);
+      g.add(nose);
+      const spine = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.08, 0.85, 8), boneMat);
+      spine.position.set(0, -0.35, 0);
+      g.add(spine);
+      for (let r = 0; r < 3; r++) {
+        const rib = new THREE.Mesh(new THREE.TorusGeometry(0.36 - r * 0.05, 0.055, 6, 12, Math.PI * 1.35), boneMat);
+        rib.rotation.x = Math.PI / 2;
+        rib.rotation.z = -Math.PI * 0.17;
+        rib.position.set(0, -0.12 - r * 0.22, 0.05);
+        g.add(rib);
+      }
+      const wisp = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.95, 10, 1, true), wispMat);
+      wisp.rotation.x = Math.PI;
+      wisp.position.set(0, -1.0, 0);
+      g.add(wisp);
+      g.position.set(origin.x, origin.y + 1.8, origin.z);
+      scene.add(g);
+      skeletonSpirit = g;
+    }
+
+    function clearEntities() {
+      for (const t of traffic) releasePooled(t.userData.poolKey, t);
+      for (const b of bonePickups) releasePooled('bone', b);
+      traffic.length = 0;
+      bonePickups.length = 0;
+    }
+
+    function startRun({ resetCount = true } = {}) {
+      ensureAudio();
+      clearEntities();
+      if (resetCount) {
+        haddiCount = 0;
+        birthdayUnlocked = false;
+      }
+      syncHud();
+      laneIndex = 1;
+      playerRig.position.set(LANES[1], 0, 0);
+      playerRig.rotation.set(0, 0, 0);
+      if (playerModelRoot) playerModelRoot.rotation.y = PLAYER_BASE_YAW;
+      playerRig.visible = true;
+      if (skeletonSpirit) { scene.remove(skeletonSpirit); skeletonSpirit = null; }
+      runTime = 0; spawnTrafficTimer = 0.75; spawnBoneTimer = 0.45;
+      state = 'playing';
+      introLayer.classList.add('hidden');
+      birthdayPage.classList.add('hidden');
+      hudEl.classList.remove('hidden');
+      touchControls.classList.remove('hidden');
+      setEngineActive(true, false);
+    }
+
+    function openBirthdayPage() {
+      state = 'birthday_page';
+      setEngineActive(false);
+      touchControls.classList.add('hidden');
+      birthdayPage.classList.remove('hidden');
+      updateTimebomb();
+      syncMilestones();
+      resizeBombRenderer();
+      sfxBirthdayFanfare();
+    }
+
+    function shiftLane(delta) {
+      if (state !== 'playing') return;
+      const next = Math.max(0, Math.min(2, laneIndex + delta));
+      if (next !== laneIndex) {
+        laneIndex = next;
+        sfxLaneSlide(delta);
+      }
+    }
+
+    document.getElementById('birthday-start-btn').addEventListener('click', () => {
+      startRun({ resetCount: true });
+    });
+
+    topBirthdayBtn.addEventListener('click', () => openBirthdayPage());
+
+    document.getElementById('give-cake-btn').addEventListener('click', (e) => {
+      wishCount += 1;
+      localStorage.setItem(WISH_STORAGE_KEY, String(wishCount));
+      syncMilestones();
+      sfxBirthdayFanfare();
+      const rect = e.currentTarget.getBoundingClientRect();
+      const burstEmojis = ['💕', '🍰', '🎂'];
+      const burstCount = IS_MOBILE ? 7 : 12;
+      for (let i = 0; i < burstCount; i++) {
+        const el = document.createElement('div');
+        el.className = 'floating-burst';
+        el.textContent = burstEmojis[i % burstEmojis.length];
+        el.style.left = `${rect.left + rect.width * (0.12 + Math.random() * 0.76)}px`;
+        el.style.top = `${rect.top - 6 - Math.random() * 18}px`;
+        document.body.appendChild(el);
+        setTimeout(() => el.remove(), 1300);
+      }
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowLeft' || e.key === 'a' || e.key === 'A') shiftLane(-1);
+      if (e.key === 'ArrowRight' || e.key === 'd' || e.key === 'D') shiftLane(1);
+    });
+    document.getElementById('btn-left').addEventListener('click', () => shiftLane(-1));
+    document.getElementById('btn-right').addEventListener('click', () => shiftLane(1));
+
+    let touchX = null;
+    window.addEventListener('touchstart', (e) => { touchX = e.touches[0].clientX; }, { passive: true });
+    window.addEventListener('touchend', (e) => {
+      if (touchX === null) return;
+      const dx = e.changedTouches[0].clientX - touchX;
+      if (Math.abs(dx) > 28) shiftLane(dx > 0 ? 1 : -1);
+      touchX = null;
+    }, { passive: true });
+
+    function createTrafficVehicle(spec, lane, zPos) {
+      const root = acquirePooled(spec.key, spec.fallbackColor);
+      const dir = Math.random() < 0.55 ? 1 : -1;
+      root.position.set(LANES[lane], 0, zPos);
+      root.rotation.set(0, dir === -1 ? Math.PI : 0, 0);
+      root.userData = {
+        poolKey: spec.key,
+        halfW: spec.halfW,
+        halfL: spec.halfL,
+        relSpeed: dir === -1 ? 0.58 : 1.0,
+      };
+      scene.add(root);
+      traffic.push(root);
+    }
+
+    function spawnTraffic() {
+      const escalated = runTime >= ESCALATION_TIME;
+      const pool = [
+        { key: 'rickshaw', halfW: 0.95, halfL: 1.5, fallbackColor: 0xfacc15 },
+        { key: 'redCar',   halfW: 1.05, halfL: 2.1, fallbackColor: 0xef4444 },
+        { key: 'blueCar',  halfW: 1.05, halfL: 2.1, fallbackColor: 0x3b82f6 },
+        { key: 'truck',    halfW: 1.25, halfL: 3.5, fallbackColor: 0xf97316 },
+      ];
+      const spec = pool[Math.floor(Math.random() * pool.length)];
+      const lane = Math.floor(Math.random() * 3);
+      createTrafficVehicle(spec, lane, -104);
+      if (escalated && Math.random() < (IS_MOBILE ? 0.45 : 0.65)) {
+        const lane2 = (lane + (Math.random() < 0.5 ? 1 : 2)) % 3;
+        createTrafficVehicle(pool[Math.floor(Math.random() * 3)], lane2, -112);
+      }
+    }
+
+    function spawnBoneWave() {
+      const lane = Math.floor(Math.random() * 3);
+      for (let i = 0; i < 3; i++) {
+        const root = acquirePooled('bone', 0xfffdf5);
+        root.position.set(LANES[lane], 1.55, -92 - i * 5.2);
+        scene.add(root);
+        bonePickups.push(root);
+      }
+    }
+
+    function triggerImpact() {
+      state = 'hitstop';
+      hitstopTimer = 0.16;
+      shakeTimer = 0.45;
+      setEngineActive(false);
+      playDeathSfx();
+      spawnSkeletonSpirit(playerRig.position);
+      playerRig.visible = false;
+    }
+
+    attachPlayerModel();
+    for (let i = 0; i < CHUNK_COUNT; i++) {
+      const chunk = new THREE.Group();
+      chunk.position.z = 12 - i * CHUNK_LEN;
+      populateChunk(chunk);
+      scene.add(chunk);
+      sceneryChunks.push(chunk);
+    }
+    loadAssetsInBackground();
+
+    let prev = performance.now();
+    function animate(now) {
+      requestAnimationFrame(animate);
+      if (contextLost) return;
+
+      const dt = Math.min((now - prev) / 1000, 0.05);
+      prev = now;
+
+      if (state === 'hitstop') {
+        hitstopTimer -= dt;
+        renderer.render(scene, camera);
+        if (hitstopTimer <= 0) { state = 'soul_transition'; soulProgress = 0; }
+        return;
+      }
+
+      for (const m of mixers) m.update(dt);
+
+      const escalated = runTime >= ESCALATION_TIME;
+      const speed = state === 'playing'
+        ? (escalated ? 34 + (runTime - ESCALATION_TIME) * 2.2 : 17 + runTime * 0.25)
+        : 0;
+
+      if (state === 'showcase') {
+        playerRig.position.set(0, 0, 0);
+        playerRig.rotation.set(0, 0, 0);
+        if (playerModelRoot) playerModelRoot.rotation.y += dt * 1.35;
+        camera.position.set(0, 2.3, 5.2);
+        camera.lookAt(0, 1.15, 0);
+      } else if (state === 'playing') {
+        runTime += dt;
+        if (escalated) setEngineActive(true, true);
+
+        const dx = LANES[laneIndex] - playerRig.position.x;
+        playerRig.position.x += dx * Math.min(1, dt * 15);
+        const targetTiltZ = THREE.MathUtils.clamp(-dx * 0.22, -0.32, 0.32);
+        const targetSteerY = THREE.MathUtils.clamp(-dx * 0.12, -0.18, 0.18);
+        playerRig.rotation.z += (targetTiltZ - playerRig.rotation.z) * Math.min(1, dt * 12);
+        playerRig.rotation.y += (targetSteerY - playerRig.rotation.y) * Math.min(1, dt * 10);
+
+        spawnTrafficTimer -= dt;
+        if (spawnTrafficTimer <= 0) { spawnTraffic(); spawnTrafficTimer = escalated ? (IS_MOBILE ? 0.56 : 0.42) : 1.15; }
+
+        spawnBoneTimer -= dt;
+        if (spawnBoneTimer <= 0) { spawnBoneWave(); spawnBoneTimer = 1.35; }
+
+        for (let i = traffic.length - 1; i >= 0; i--) {
+          const t = traffic[i];
+          const { poolKey, halfW, halfL, relSpeed } = t.userData;
+          t.position.z += speed * relSpeed * dt;
+          if (Math.abs(t.position.x - playerRig.position.x) < halfW + 0.45 &&
+              Math.abs(t.position.z - playerRig.position.z) < halfL + 0.9) {
+            triggerImpact();
+            break;
+          }
+          if (t.position.z > 18) {
+            releasePooled(poolKey, t);
+            traffic.splice(i, 1);
+          }
+        }
+
+        for (let i = bonePickups.length - 1; i >= 0; i--) {
+          const b = bonePickups[i];
+          b.position.z += speed * dt;
+          b.rotation.y += dt * 4.2;
+          if (Math.abs(b.position.x - playerRig.position.x) < 1.35 &&
+              Math.abs(b.position.z - playerRig.position.z) < 1.65) {
+            haddiCount++;
+            if (haddiCount >= TARGET_HADDI) birthdayUnlocked = true;
+            syncHud();
+            playBoneSfx();
+            releasePooled('bone', b);
+            bonePickups.splice(i, 1);
+            continue;
+          }
+          if (b.position.z > 18) {
+            releasePooled('bone', b);
+            bonePickups.splice(i, 1);
+          }
+        }
+
+        for (const s of stripes) { s.position.z += speed * dt; if (s.position.z > 16) s.position.z -= 152; }
+        const wrapSpan = CHUNK_COUNT * CHUNK_LEN;
+        for (const c of sceneryChunks) { c.position.z += speed * dt; if (c.position.z > 24) c.position.z -= wrapSpan; }
+      }
+
+      for (const cl of clouds) { cl.position.x += dt * 0.8; if (cl.position.x > 45) cl.position.x = -45; }
+
+      if (state === 'soul_transition' && skeletonSpirit) {
+        soulProgress += dt * 0.85;
+        skeletonSpirit.position.y += dt * 3.1;
+        skeletonSpirit.position.z += dt * 1.9;
+        skeletonSpirit.rotation.y += dt * 3.6;
+        if (soulProgress >= 1) {
+          if (birthdayUnlocked) {
+            openBirthdayPage();
+          } else {
+            startRun({ resetCount: true });
+          }
+        }
+      }
+
+      if (state !== 'showcase') {
+        let sx = 0, sy = 0;
+        if (shakeTimer > 0) {
+          shakeTimer -= dt;
+          sx = (Math.random() - 0.5) * shakeTimer * 1.2;
+          sy = (Math.random() - 0.5) * shakeTimer * 1.2;
+        }
+        const px = playerRig.position.x;
+        camera.position.set(px * 0.35 + sx, 6.2 + sy, 11.5);
+        camera.lookAt(px * 0.25, 1.5, -8);
+      }
+
+      renderer.render(scene, camera);
+
+      if (state === 'birthday_page') {
+        giftBombGroup.rotation.y = Math.sin(now * 0.0007) * 0.24 + 0.05;
+        giftBombGroup.position.y = Math.sin(now * 0.003) * 0.05;
+        bombRenderer.render(bombScene, bombCamera);
+      }
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      resizeBombRenderer();
+    });
+
+    requestAnimationFrame(animate);
+  </script>
+</body>
+</html>
