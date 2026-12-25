@@ -278,7 +278,8 @@
     import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
     const IS_MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.innerWidth < 768;
-    const TARGET_SHORT_SIDE = 1080;
+    const TARGET_SHORT_SIDE = 1080; // Priority locked 1080p
+    const ADAPTIVE_FALLBACK = false;
     const LOAD_CONCURRENCY = IS_MOBILE ? 2 : 4;
 
     const FILES = {
@@ -309,19 +310,26 @@
     const PLAYER_BASE_YAW = THREE.MathUtils.degToRad(230);
 
     const ASSET_CFG = {
-      player:    { targetHeight: 2.2,  yaw: 0,           liftY: 0.06 },
-      redCar:    { targetHeight: 1.75, yaw: 0,           liftY: 0.14 },
-      blueCar:   { targetHeight: 1.85, yaw: Math.PI / 2, liftY: 0.42 },
-      truck:     { targetHeight: 3.3,  yaw: Math.PI / 2, liftY: 0.24 },
-      rickshaw:  { targetHeight: 1.95, yaw: Math.PI / 2, liftY: 0.20 },
-      blueHouse: { targetHeight: 5.2,  yaw: 0,           liftY: 0.02 },
-      redHouse:  { targetHeight: 5.2,  yaw: 0,           liftY: 0.02 },
-      tree:      { targetHeight: 4.4,  yaw: 0,           liftY: 0.02 },
-      pineTree:  { targetHeight: 4.6,  yaw: 0,           liftY: 0.02 },
-      bush:      { targetHeight: 1.45, yaw: 0,           liftY: 0.02 },
-      foliage:   { targetHeight: 1.65, yaw: 0,           liftY: 0.02 },
-      bone:      { maxDim: 1.65,       yaw: 0,           liftY: 0.0 },
+      player:    { targetHeight: 2.2,  yaw: 0,           liftY: 0.06, fallbackColor: 0xff4d6d },
+      redCar:    { targetHeight: 1.75, yaw: 0,           liftY: 0.14, fallbackColor: 0xef4444 },
+      blueCar:   { targetHeight: 1.85, yaw: Math.PI / 2, liftY: 0.42, fallbackColor: 0x3b82f6 },
+      truck:     { targetHeight: 3.3,  yaw: Math.PI / 2, liftY: 0.24, fallbackColor: 0xf97316 },
+      rickshaw:  { targetHeight: 1.95, yaw: Math.PI / 2, liftY: 0.20, fallbackColor: 0xfacc15 },
+      blueHouse: { targetHeight: 5.2,  yaw: 0,           liftY: 0.02, fallbackColor: 0x3b82f6 },
+      redHouse:  { targetHeight: 5.2,  yaw: 0,           liftY: 0.02, fallbackColor: 0xef4444 },
+      tree:      { targetHeight: 4.4,  yaw: 0,           liftY: 0.02, fallbackColor: 0x2ecc71 },
+      pineTree:  { targetHeight: 4.6,  yaw: 0,           liftY: 0.02, fallbackColor: 0x16a34a },
+      bush:      { targetHeight: 1.45, yaw: 0,           liftY: 0.02, fallbackColor: 0x27ae60 },
+      foliage:   { targetHeight: 1.65, yaw: 0,           liftY: 0.02, fallbackColor: 0x22c55e },
+      bone:      { maxDim: 1.65,       yaw: 0,           liftY: 0.0,  fallbackColor: 0xfffdf5 },
     };
+
+    const TRAFFIC_SPECS = [
+      { key: 'rickshaw', halfW: 0.95, halfL: 1.5, fallbackColor: 0xfacc15 },
+      { key: 'redCar',   halfW: 1.05, halfL: 2.1, fallbackColor: 0xef4444 },
+      { key: 'blueCar',  halfW: 1.05, halfL: 2.1, fallbackColor: 0x3b82f6 },
+      { key: 'truck',    halfW: 1.25, halfL: 3.5, fallbackColor: 0xf97316 },
+    ];
 
     const LANES = [-3.0, 0, 3.0];
     const ROAD_HALF_W = 6.1;
@@ -492,7 +500,17 @@
       });
     }
 
-    // --- Main Game Three.js Scene (1080p Target, No Shadows, No Extra Effects) ---
+    function disposeObject3D(root) {
+      root.traverse((n) => {
+        if (n.geometry) n.geometry.dispose();
+        if (n.material) {
+          const mats = Array.isArray(n.material) ? n.material : [n.material];
+          for (const m of mats) m.dispose();
+        }
+      });
+    }
+
+    // --- Main Game Three.js Scene (1080p Locked, No Shadows, No Extra Effects) ---
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x6ad5ff);
     scene.fog = new THREE.Fog(0x8ce2ff, 44, 145);
@@ -510,6 +528,8 @@
     renderer.toneMapping = THREE.NoToneMapping;
     document.getElementById('canvas-wrap').appendChild(renderer.domElement);
 
+    let activeShortSide = TARGET_SHORT_SIDE;
+
     function resize1080p() {
       const vw = Math.max(1, window.innerWidth);
       const vh = Math.max(1, window.innerHeight);
@@ -518,10 +538,10 @@
 
       let renderW, renderH;
       if (aspect < 1) {
-        renderW = Math.min(Math.round(vw * dpr), TARGET_SHORT_SIDE);
+        renderW = Math.min(Math.round(vw * dpr), activeShortSide);
         renderH = Math.max(1, Math.round(renderW / aspect));
       } else {
-        renderH = Math.min(Math.round(vh * dpr), TARGET_SHORT_SIDE);
+        renderH = Math.min(Math.round(vh * dpr), activeShortSide);
         renderW = Math.max(1, Math.round(renderH * aspect));
       }
 
@@ -730,10 +750,10 @@
 
       let renderW, renderH;
       if (aspect < 1) {
-        renderW = Math.min(Math.round(w * dpr), TARGET_SHORT_SIDE);
+        renderW = Math.min(Math.round(w * dpr), activeShortSide);
         renderH = Math.max(1, Math.round(renderW / aspect));
       } else {
-        renderH = Math.min(Math.round(h * dpr), TARGET_SHORT_SIDE);
+        renderH = Math.min(Math.round(h * dpr), activeShortSide);
         renderW = Math.max(1, Math.round(renderH * aspect));
       }
 
@@ -744,11 +764,12 @@
     }
     resizeBombRenderer();
 
-    // --- GLB Loader (Meshopt) + Object Pool ---
+    // --- GLB Loader (Meshopt) + Pre-Baked Normalization Cache + Object Pool ---
     const loader = new GLTFLoader();
     loader.setMeshoptDecoder(MeshoptDecoder);
 
     const templates = {};
+    const normCache = new Map();
     const pools = new Map();
     const mixers = [];
 
@@ -767,34 +788,62 @@
       });
     }
 
+    function bakeTemplateNormalization(key, gltf) {
+      const cfg = ASSET_CFG[key] || {};
+      if (!gltf || !gltf.scene) {
+        normCache.set(key, { valid: false, scale: 1, offsetX: 0, offsetY: cfg.liftY || 0, offsetZ: 0, parts: [] });
+        return;
+      }
+
+      const probe = gltf.scene.clone(true);
+      probe.rotation.set(0, cfg.yaw || 0, 0);
+      probe.updateMatrixWorld(true);
+
+      const box = new THREE.Box3().setFromObject(probe);
+      const size = new THREE.Vector3();
+      box.getSize(size);
+
+      let scale = 1;
+      if (cfg.maxDim) scale = cfg.maxDim / Math.max(size.x, size.y, size.z, 0.001);
+      else if (cfg.targetHeight) scale = size.y > 0.001 ? cfg.targetHeight / size.y : 1;
+
+      probe.scale.multiplyScalar(scale);
+      probe.updateMatrixWorld(true);
+
+      box.setFromObject(probe);
+      const center = new THREE.Vector3();
+      box.getCenter(center);
+
+      const parts = [];
+      probe.traverse((n) => {
+        if (n.isMesh && n.geometry && n.material) {
+          const mat = Array.isArray(n.material) ? n.material[0] : n.material;
+          if (mat && mat.map) mat.map.anisotropy = 1;
+          parts.push({ geometry: n.geometry, material: mat, matrix: n.matrixWorld.clone() });
+        }
+      });
+
+      normCache.set(key, {
+        valid: true,
+        scale,
+        offsetX: -center.x,
+        offsetY: -box.min.y + (cfg.liftY || 0),
+        offsetZ: -center.z,
+        parts,
+      });
+    }
+
     function buildNormalizedClone(key, override = {}) {
       const cfg = { ...(ASSET_CFG[key] || {}), ...override };
       const gltf = templates[key];
+      const baked = normCache.get(key);
       const holder = new THREE.Group();
 
-      if (gltf && gltf.scene) {
+      if (gltf && gltf.scene && baked && baked.valid) {
         const inner = gltf.scene.clone(true);
         inner.rotation.set(0, cfg.yaw || 0, 0);
-        inner.updateMatrixWorld(true);
-
-        const box = new THREE.Box3().setFromObject(inner);
-        const size = new THREE.Vector3();
-        box.getSize(size);
-
-        let scale = 1;
-        if (cfg.maxDim) scale = cfg.maxDim / Math.max(size.x, size.y, size.z, 0.001);
-        else if (cfg.targetHeight) scale = size.y > 0.001 ? cfg.targetHeight / size.y : 1;
-        inner.scale.multiplyScalar(scale);
-        inner.updateMatrixWorld(true);
-
-        box.setFromObject(inner);
-        const center = new THREE.Vector3();
-        box.getCenter(center);
-        inner.position.x -= center.x;
-        inner.position.z -= center.z;
-        inner.position.y -= box.min.y;
-        inner.position.y += (cfg.liftY || 0);
-
+        inner.scale.setScalar(baked.scale);
+        inner.position.set(baked.offsetX, baked.offsetY, baked.offsetZ);
         optimizeSceneGraph(inner);
         holder.add(inner);
         return { root: holder, animations: gltf.animations || [] };
@@ -848,17 +897,30 @@
       }
     }
 
+    // --- InstancedMesh Scenery Layer (Trees, Pine Trees, Bushes, Foliage) ---
     const sceneryChunks = [];
     const CHUNK_LEN = 16;
     const CHUNK_COUNT = IS_MOBILE ? 6 : 9;
+    const INSTANCED_KEYS = ['tree', 'pineTree', 'bush', 'foliage'];
+    const instancedGroup = new THREE.Group();
+    scene.add(instancedGroup);
+    let instancedMeshes = [];
+
+    const tmpMatrix = new THREE.Matrix4();
+    const tmpPos = new THREE.Vector3();
+    const tmpQuat = new THREE.Quaternion();
+    const tmpScale = new THREE.Vector3();
+    const tmpEuler = new THREE.Euler();
+    const partMatrix = new THREE.Matrix4();
 
     function populateChunk(chunk) {
       chunk.clear();
+      const entries = [];
       for (const side of [-1, 1]) {
-        // Fewer houses for a more natural roadside rhythm + lower GPU cost
+        // Fewer houses for natural open road + lower GPU load
         if (Math.random() < 0.22) {
           const hKey = Math.random() < 0.5 ? 'redHouse' : 'blueHouse';
-          const house = buildNormalizedClone(hKey, { fallbackColor: hKey === 'redHouse' ? 0xef4444 : 0x3b82f6 }).root;
+          const house = buildNormalizedClone(hKey).root;
           house.position.set(side * (11.6 + Math.random() * 3.0), 0, (Math.random() - 0.5) * 4.0);
           house.rotation.y = (side > 0 ? -Math.PI / 2 : Math.PI / 2) + (Math.random() - 0.5) * 0.22;
           chunk.add(house);
@@ -866,20 +928,79 @@
         const treeCount = IS_MOBILE ? 1 : (Math.random() < 0.65 ? 2 : 1);
         for (let t = 0; t < treeCount; t++) {
           const tKey = Math.random() < 0.55 ? 'tree' : 'pineTree';
-          const tree = buildNormalizedClone(tKey, { targetHeight: 3.9 + Math.random() * 1.6, fallbackColor: 0x2ecc71 }).root;
-          tree.position.set(side * (7.9 + Math.random() * 2.2), 0, (t === 0 ? -4.2 : 4.2) + (Math.random() - 0.5) * 2.8);
-          tree.rotation.y = Math.random() * Math.PI * 2;
-          chunk.add(tree);
+          entries.push({
+            key: tKey,
+            x: side * (7.9 + Math.random() * 2.2),
+            y: 0,
+            z: (t === 0 ? -4.2 : 4.2) + (Math.random() - 0.5) * 2.8,
+            rotY: Math.random() * Math.PI * 2,
+            scaleMul: (3.9 + Math.random() * 1.6) / (ASSET_CFG[tKey].targetHeight || 4.4),
+          });
         }
         const bushOffsets = IS_MOBILE ? [-5.0, 5.0] : [-6.4, -3.2, 0.0, 3.2, 6.4];
         for (const zOff of bushOffsets) {
           if (Math.random() < 0.22) continue;
           const bKey = Math.random() < 0.45 ? 'foliage' : 'bush';
-          const bush = buildNormalizedClone(bKey, { targetHeight: 1.2 + Math.random() * 0.75, fallbackColor: 0x27ae60 }).root;
-          bush.position.set(side * (6.75 + Math.random() * 1.15), 0, zOff + (Math.random() - 0.5) * 1.1);
-          bush.rotation.y = Math.random() * Math.PI * 2;
-          chunk.add(bush);
+          entries.push({
+            key: bKey,
+            x: side * (6.75 + Math.random() * 1.15),
+            y: 0,
+            z: zOff + (Math.random() - 0.5) * 1.1,
+            rotY: Math.random() * Math.PI * 2,
+            scaleMul: (1.2 + Math.random() * 0.75) / (ASSET_CFG[bKey].targetHeight || 1.5),
+          });
         }
+      }
+      chunk.userData.entries = entries;
+    }
+
+    function rebuildInstancedScenery() {
+      for (const im of instancedMeshes) {
+        instancedGroup.remove(im);
+        im.dispose();
+      }
+      instancedMeshes = [];
+
+      const buckets = new Map(INSTANCED_KEYS.map((k) => [k, []]));
+      for (const chunk of sceneryChunks) {
+        const list = chunk.userData.entries || [];
+        for (const item of list) {
+          buckets.get(item.key)?.push({ chunk, item });
+        }
+      }
+
+      for (const key of INSTANCED_KEYS) {
+        const baked = normCache.get(key);
+        const list = buckets.get(key) || [];
+        if (!baked || !baked.valid || baked.parts.length === 0 || list.length === 0) continue;
+
+        for (const part of baked.parts) {
+          const im = new THREE.InstancedMesh(part.geometry, part.material, list.length);
+          im.castShadow = false;
+          im.receiveShadow = false;
+          im.frustumCulled = false;
+          im.userData = { chunkRefs: list, partMatrix: part.matrix };
+          instancedGroup.add(im);
+          instancedMeshes.push(im);
+        }
+      }
+      syncInstancedMatrices();
+    }
+
+    function syncInstancedMatrices() {
+      for (const im of instancedMeshes) {
+        const { chunkRefs, partMatrix: pm } = im.userData;
+        for (let i = 0; i < chunkRefs.length; i++) {
+          const { chunk, item } = chunkRefs[i];
+          tmpPos.set(chunk.position.x + item.x, chunk.position.y + item.y, chunk.position.z + item.z);
+          tmpEuler.set(0, item.rotY, 0);
+          tmpQuat.setFromEuler(tmpEuler);
+          tmpScale.setScalar(item.scaleMul);
+          tmpMatrix.compose(tmpPos, tmpQuat, tmpScale);
+          partMatrix.multiplyMatrices(tmpMatrix, pm);
+          im.setMatrixAt(i, partMatrix);
+        }
+        im.instanceMatrix.needsUpdate = true;
       }
     }
 
@@ -894,7 +1015,9 @@
         while (queue.length > 0) {
           const [key, file] = queue.shift();
           try {
-            templates[key] = await loader.loadAsync('./' + encodeURI(file));
+            const gltf = await loader.loadAsync('./' + encodeURI(file));
+            templates[key] = gltf;
+            bakeTemplateNormalization(key, gltf);
           } catch (err) {
             console.error('[GLB Load Failed]', key, file, err);
             templates[key] = null;
@@ -904,6 +1027,7 @@
             if (key === 'player') attachPlayerModel();
             if (bgLoadedCount === totalAssets) {
               for (const c of sceneryChunks) populateChunk(c);
+              rebuildInstancedScenery();
               setTimeout(() => bgTag.classList.add('hidden'), 900);
             }
             if (IS_MOBILE) await new Promise((r) => setTimeout(r, 20));
@@ -943,7 +1067,13 @@
     syncMilestones();
 
     let colonVisible = true;
-    function updateTimebomb() {
+    let lastBombDraw = 0;
+    function updateTimebomb(force = false) {
+      if (!force && state !== 'birthday_page') return;
+      const nowMs = performance.now();
+      if (!force && nowMs - lastBombDraw < 950) return;
+      lastBombDraw = nowMs;
+
       const diff = Math.max(0, TIMEBOMB_TARGET.getTime() - Date.now());
       const d = String(Math.floor(diff / 86400000)).padStart(2, '0');
       const h = String(Math.floor((diff % 86400000) / 3600000)).padStart(2, '0');
@@ -969,8 +1099,6 @@
       ledCtx.fillText(digitalClock, 512, 134);
       ledTexture.needsUpdate = true;
     }
-    setInterval(updateTimebomb, 1000);
-    updateTimebomb();
 
     function syncHud() {
       haddiEl.textContent = `${haddiCount}`;
@@ -984,7 +1112,10 @@
     }
 
     function spawnSkeletonSpirit(origin) {
-      if (skeletonSpirit) scene.remove(skeletonSpirit);
+      if (skeletonSpirit) {
+        scene.remove(skeletonSpirit);
+        disposeObject3D(skeletonSpirit);
+      }
       const g = new THREE.Group();
       const boneMat = new THREE.MeshLambertMaterial({ color: 0xf8fafc, emissive: 0xc4b5fd });
       const darkMat = new THREE.MeshBasicMaterial({ color: 0x1e1b4b });
@@ -1044,7 +1175,11 @@
       playerRig.rotation.set(0, 0, 0);
       if (playerModelRoot) playerModelRoot.rotation.y = PLAYER_BASE_YAW;
       playerRig.visible = true;
-      if (skeletonSpirit) { scene.remove(skeletonSpirit); skeletonSpirit = null; }
+      if (skeletonSpirit) {
+        scene.remove(skeletonSpirit);
+        disposeObject3D(skeletonSpirit);
+        skeletonSpirit = null;
+      }
       runTime = 0; spawnTrafficTimer = 0.75; spawnBoneTimer = 0.45;
       state = 'playing';
       introLayer.classList.add('hidden');
@@ -1059,7 +1194,7 @@
       setEngineActive(false);
       touchControls.classList.add('hidden');
       birthdayPage.classList.remove('hidden');
-      updateTimebomb();
+      updateTimebomb(true);
       syncMilestones();
       resizeBombRenderer();
       sfxBirthdayFanfare();
@@ -1132,18 +1267,12 @@
 
     function spawnTraffic() {
       const escalated = runTime >= ESCALATION_TIME;
-      const pool = [
-        { key: 'rickshaw', halfW: 0.95, halfL: 1.5, fallbackColor: 0xfacc15 },
-        { key: 'redCar',   halfW: 1.05, halfL: 2.1, fallbackColor: 0xef4444 },
-        { key: 'blueCar',  halfW: 1.05, halfL: 2.1, fallbackColor: 0x3b82f6 },
-        { key: 'truck',    halfW: 1.25, halfL: 3.5, fallbackColor: 0xf97316 },
-      ];
-      const spec = pool[Math.floor(Math.random() * pool.length)];
+      const spec = TRAFFIC_SPECS[Math.floor(Math.random() * TRAFFIC_SPECS.length)];
       const lane = Math.floor(Math.random() * 3);
       createTrafficVehicle(spec, lane, -104);
       if (escalated && Math.random() < (IS_MOBILE ? 0.45 : 0.65)) {
         const lane2 = (lane + (Math.random() < 0.5 ? 1 : 2)) % 3;
-        createTrafficVehicle(pool[Math.floor(Math.random() * 3)], lane2, -112);
+        createTrafficVehicle(TRAFFIC_SPECS[Math.floor(Math.random() * 3)], lane2, -112);
       }
     }
 
@@ -1178,12 +1307,27 @@
     loadAssetsInBackground();
 
     let prev = performance.now();
+    let slowFrames = 0;
+
     function animate(now) {
       requestAnimationFrame(animate);
       if (contextLost) return;
 
-      const dt = Math.min((now - prev) / 1000, 0.05);
+      const rawDt = (now - prev) / 1000;
+      const dt = Math.min(rawDt, 0.05);
       prev = now;
+
+      if (ADAPTIVE_FALLBACK && rawDt > 0.05 && activeShortSide > 900) {
+        slowFrames++;
+        if (slowFrames > 90) {
+          activeShortSide = 900;
+          resize1080p();
+          resizeBombRenderer();
+          slowFrames = 0;
+        }
+      } else {
+        slowFrames = 0;
+      }
 
       if (state === 'hitstop') {
         hitstopTimer -= dt;
@@ -1259,7 +1403,15 @@
 
         for (const s of stripes) { s.position.z += speed * dt; if (s.position.z > 16) s.position.z -= 152; }
         const wrapSpan = CHUNK_COUNT * CHUNK_LEN;
-        for (const c of sceneryChunks) { c.position.z += speed * dt; if (c.position.z > 24) c.position.z -= wrapSpan; }
+        let wrapped = false;
+        for (const c of sceneryChunks) {
+          c.position.z += speed * dt;
+          if (c.position.z > 24) {
+            c.position.z -= wrapSpan;
+            wrapped = true;
+          }
+        }
+        if (speed > 0 || wrapped) syncInstancedMatrices();
       }
 
       for (const cl of clouds) { cl.position.x += dt * 0.8; if (cl.position.x > 45) cl.position.x = -45; }
@@ -1293,6 +1445,7 @@
       renderer.render(scene, camera);
 
       if (state === 'birthday_page') {
+        updateTimebomb(false);
         giftBombGroup.rotation.y = Math.sin(now * 0.0007) * 0.24 + 0.05;
         giftBombGroup.position.y = Math.sin(now * 0.003) * 0.05;
         bombRenderer.render(bombScene, bombCamera);
