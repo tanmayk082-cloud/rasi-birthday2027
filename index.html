@@ -855,24 +855,25 @@
     function populateChunk(chunk) {
       chunk.clear();
       for (const side of [-1, 1]) {
-        if (Math.random() > 0.45) {
+        // Fewer houses for a more natural roadside rhythm + lower GPU cost
+        if (Math.random() < 0.22) {
           const hKey = Math.random() < 0.5 ? 'redHouse' : 'blueHouse';
           const house = buildNormalizedClone(hKey, { fallbackColor: hKey === 'redHouse' ? 0xef4444 : 0x3b82f6 }).root;
-          house.position.set(side * (10.6 + Math.random() * 3.2), 0, (Math.random() - 0.5) * 4.5);
-          house.rotation.y = (side > 0 ? -Math.PI / 2 : Math.PI / 2) + (Math.random() - 0.5) * 0.26;
+          house.position.set(side * (11.6 + Math.random() * 3.0), 0, (Math.random() - 0.5) * 4.0);
+          house.rotation.y = (side > 0 ? -Math.PI / 2 : Math.PI / 2) + (Math.random() - 0.5) * 0.22;
           chunk.add(house);
         }
         const treeCount = IS_MOBILE ? 1 : (Math.random() < 0.65 ? 2 : 1);
         for (let t = 0; t < treeCount; t++) {
           const tKey = Math.random() < 0.55 ? 'tree' : 'pineTree';
           const tree = buildNormalizedClone(tKey, { targetHeight: 3.9 + Math.random() * 1.6, fallbackColor: 0x2ecc71 }).root;
-          tree.position.set(side * (7.8 + Math.random() * 2.1), 0, (t === 0 ? -4.2 : 4.2) + (Math.random() - 0.5) * 2.8);
+          tree.position.set(side * (7.9 + Math.random() * 2.2), 0, (t === 0 ? -4.2 : 4.2) + (Math.random() - 0.5) * 2.8);
           tree.rotation.y = Math.random() * Math.PI * 2;
           chunk.add(tree);
         }
         const bushOffsets = IS_MOBILE ? [-5.0, 5.0] : [-6.4, -3.2, 0.0, 3.2, 6.4];
         for (const zOff of bushOffsets) {
-          if (Math.random() < 0.2) continue;
+          if (Math.random() < 0.22) continue;
           const bKey = Math.random() < 0.45 ? 'foliage' : 'bush';
           const bush = buildNormalizedClone(bKey, { targetHeight: 1.2 + Math.random() * 0.75, fallbackColor: 0x27ae60 }).root;
           bush.position.set(side * (6.75 + Math.random() * 1.15), 0, zOff + (Math.random() - 0.5) * 1.1);
