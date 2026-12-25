@@ -9,6 +9,7 @@
     * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-tap-highlight-color: transparent; }
     html, body { width: 100%; height: 100%; overflow: hidden; background: #56ccf2; font-family: system-ui, -apple-system, sans-serif; }
     #canvas-wrap { position: fixed; inset: 0; }
+    #canvas-wrap canvas, #bomb-canvas-wrap canvas { width: 100%; height: 100%; display: block; image-rendering: auto; }
 
     #hud {
       position: fixed; top: 14px; left: 50%; transform: translateX(-50%);
@@ -277,7 +278,7 @@
     import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 
     const IS_MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || window.innerWidth < 768;
-    const TARGET_H = 720;
+    const TARGET_SHORT_SIDE = 720;
     const LOAD_CONCURRENCY = IS_MOBILE ? 2 : 4;
 
     const FILES = {
@@ -491,10 +492,10 @@
       });
     }
 
-    // --- Main Game Three.js Scene (Clean 720p, No Shadows, No Extra Effects) ---
+    // --- Main Game Three.js Scene (Portrait-Aware 720p, No Shadows, No Extra Effects) ---
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x6ad5ff);
-    scene.fog = new THREE.Fog(0x8ce2ff, 40, 138);
+    scene.fog = new THREE.Fog(0x8ce2ff, 44, 145);
 
     const camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 240);
     camera.position.set(0, 3.6, 6.4);
@@ -507,17 +508,22 @@
     });
     renderer.shadowMap.enabled = false;
     renderer.toneMapping = THREE.NoToneMapping;
-    renderer.domElement.style.width = '100%';
-    renderer.domElement.style.height = '100%';
     document.getElementById('canvas-wrap').appendChild(renderer.domElement);
 
     function resize720p() {
       const vw = Math.max(1, window.innerWidth);
       const vh = Math.max(1, window.innerHeight);
       const aspect = vw / vh;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-      const renderH = Math.min(vh, TARGET_H);
-      const renderW = Math.max(1, Math.round(renderH * aspect));
+      let renderW, renderH;
+      if (aspect < 1) {
+        renderW = Math.min(Math.round(vw * dpr), TARGET_SHORT_SIDE);
+        renderH = Math.max(1, Math.round(renderW / aspect));
+      } else {
+        renderH = Math.min(Math.round(vh * dpr), TARGET_SHORT_SIDE);
+        renderW = Math.max(1, Math.round(renderH * aspect));
+      }
 
       renderer.setPixelRatio(1);
       renderer.setSize(renderW, renderH, false);
@@ -539,18 +545,15 @@
       window.location.reload();
     });
 
-    scene.add(new THREE.HemisphereLight(0xffffff, 0x48a860, 1.45));
-    const dirLight = new THREE.DirectionalLight(0xfff6d6, 1.85);
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x48a860, 1.55));
+    const dirLight = new THREE.DirectionalLight(0xfff6d6, 1.9);
     dirLight.position.set(14, 26, 12);
     dirLight.castShadow = false;
     scene.add(dirLight);
-    const fillLight = new THREE.DirectionalLight(0xffe0f0, 0.95);
-    fillLight.position.set(-8, 8, 16);
-    scene.add(fillLight);
 
     const grassGround = new THREE.Mesh(
       new THREE.PlaneGeometry(200, 240),
-      new THREE.MeshStandardMaterial({ color: 0x57c454, roughness: 0.92 })
+      new THREE.MeshLambertMaterial({ color: 0x57c454 })
     );
     grassGround.rotation.x = -Math.PI / 2;
     grassGround.position.set(0, -0.25, -65);
@@ -558,12 +561,12 @@
 
     const road = new THREE.Mesh(
       new THREE.BoxGeometry(ROAD_HALF_W * 2, 0.35, 200),
-      new THREE.MeshStandardMaterial({ color: 0x36394a, roughness: 0.85 })
+      new THREE.MeshLambertMaterial({ color: 0x36394a })
     );
     road.position.set(0, -0.15, -65);
     scene.add(road);
 
-    const curbMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.8 });
+    const curbMat = new THREE.MeshLambertMaterial({ color: 0xe2e8f0 });
     for (const side of [-1, 1]) {
       const curb = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.22, 200), curbMat);
       curb.position.set(side * (ROAD_HALF_W + 0.12), 0.02, -65);
@@ -582,9 +585,9 @@
     }
 
     const clouds = [];
-    const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1 });
-    const cloudGeo = new THREE.SphereGeometry(1.8, 8, 8);
-    for (let i = 0; i < (IS_MOBILE ? 8 : 12); i++) {
+    const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const cloudGeo = new THREE.SphereGeometry(1.8, 6, 6);
+    for (let i = 0; i < (IS_MOBILE ? 6 : 10); i++) {
       const c = new THREE.Group();
       for (let p = 0; p < 3; p++) {
         const puff = new THREE.Mesh(cloudGeo, cloudMat);
@@ -608,8 +611,6 @@
     const bombRenderer = new THREE.WebGLRenderer({ antialias: false, alpha: true });
     bombRenderer.shadowMap.enabled = false;
     bombRenderer.toneMapping = THREE.NoToneMapping;
-    bombRenderer.domElement.style.width = '100%';
-    bombRenderer.domElement.style.height = '100%';
     bombWrap.appendChild(bombRenderer.domElement);
 
     bombScene.add(new THREE.HemisphereLight(0xffffff, 0x581c87, 1.55));
@@ -623,7 +624,7 @@
       const ctx = c.getContext('2d');
       ctx.fillStyle = '#6d28d9';
       ctx.fillRect(0, 0, 128, 128);
-      for (let i = 0; i < 900; i++) {
+      for (let i = 0; i < 600; i++) {
         const x = Math.random() * 128;
         const y = Math.random() * 128;
         const v = Math.random();
@@ -637,8 +638,8 @@
     }
 
     const giftTex = createCrinklePurpleTexture();
-    const giftMat = new THREE.MeshStandardMaterial({ map: giftTex, roughness: 0.78 });
-    const ribbonMat = new THREE.MeshStandardMaterial({ color: 0xa855f7, roughness: 0.42, metalness: 0.15 });
+    const giftMat = new THREE.MeshLambertMaterial({ map: giftTex });
+    const ribbonMat = new THREE.MeshLambertMaterial({ color: 0xa855f7 });
 
     const giftBombGroup = new THREE.Group();
     giftBombGroup.add(new THREE.Mesh(new THREE.BoxGeometry(2.35, 2.05, 2.35), giftMat));
@@ -666,8 +667,8 @@
 
     const dynGroup = new THREE.Group();
     dynGroup.position.set(0, -0.22, 1.24);
-    const stickMat = new THREE.MeshStandardMaterial({ color: 0xb93822, roughness: 0.72 });
-    const strapMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.65 });
+    const stickMat = new THREE.MeshLambertMaterial({ color: 0xb93822 });
+    const strapMat = new THREE.MeshLambertMaterial({ color: 0x18181b });
     for (const [sx, sy] of [[-0.46, 0.38], [0.46, 0.38], [-0.68, -0.06], [0, -0.06], [0.68, -0.06]]) {
       const stick = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 2.02, 10), stickMat);
       stick.rotation.z = Math.PI / 2;
@@ -681,7 +682,7 @@
     }
     const bezel = new THREE.Mesh(
       new THREE.BoxGeometry(1.94, 0.66, 0.14),
-      new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.45, metalness: 0.3 })
+      new THREE.MeshLambertMaterial({ color: 0x111827 })
     );
     bezel.position.set(0, 0.16, 0.42);
     dynGroup.add(bezel);
@@ -700,7 +701,7 @@
 
     const buzzer = new THREE.Mesh(
       new THREE.CylinderGeometry(0.13, 0.13, 0.12, 12),
-      new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.5 })
+      new THREE.MeshLambertMaterial({ color: 0x27272a })
     );
     buzzer.rotation.x = Math.PI / 2;
     buzzer.position.set(-0.82, 0.46, 0.44);
@@ -714,8 +715,8 @@
         new THREE.Vector3(0.24 + i * 0.14, 0.72, 0.22),
       ]);
       dynGroup.add(new THREE.Mesh(
-        new THREE.TubeGeometry(curve, 12, 0.028, 6, false),
-        new THREE.MeshStandardMaterial({ color: col, roughness: 0.5 })
+        new THREE.TubeGeometry(curve, 10, 0.028, 6, false),
+        new THREE.MeshLambertMaterial({ color: col })
       ));
     });
     giftBombGroup.add(dynGroup);
@@ -724,9 +725,19 @@
     function resizeBombRenderer() {
       const w = Math.max(1, bombWrap.clientWidth || 340);
       const h = Math.max(1, bombWrap.clientHeight || 310);
-      const renderH = Math.min(h, TARGET_H);
-      const renderW = Math.max(1, Math.round(renderH * (w / h)));
-      bombCamera.aspect = w / h;
+      const aspect = w / h;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      let renderW, renderH;
+      if (aspect < 1) {
+        renderW = Math.min(Math.round(w * dpr), TARGET_SHORT_SIDE);
+        renderH = Math.max(1, Math.round(renderW / aspect));
+      } else {
+        renderH = Math.min(Math.round(h * dpr), TARGET_SHORT_SIDE);
+        renderW = Math.max(1, Math.round(renderH * aspect));
+      }
+
+      bombCamera.aspect = aspect;
       bombCamera.updateProjectionMatrix();
       bombRenderer.setPixelRatio(1);
       bombRenderer.setSize(renderW, renderH, false);
@@ -792,7 +803,7 @@
       const h = cfg.targetHeight || cfg.maxDim || 1.5;
       const boxMesh = new THREE.Mesh(
         new THREE.BoxGeometry(1.4, h, 2.2),
-        new THREE.MeshStandardMaterial({ color: cfg.fallbackColor || 0xff5577 })
+        new THREE.MeshLambertMaterial({ color: cfg.fallbackColor || 0xff5577 })
       );
       boxMesh.position.y = h * 0.5 + (cfg.liftY || 0);
       holder.add(boxMesh);
@@ -838,13 +849,13 @@
     }
 
     const sceneryChunks = [];
-    const CHUNK_LEN = 15;
-    const CHUNK_COUNT = IS_MOBILE ? 8 : 10;
+    const CHUNK_LEN = 16;
+    const CHUNK_COUNT = IS_MOBILE ? 6 : 9;
 
     function populateChunk(chunk) {
       chunk.clear();
       for (const side of [-1, 1]) {
-        if (Math.random() > 0.22) {
+        if (Math.random() > 0.45) {
           const hKey = Math.random() < 0.5 ? 'redHouse' : 'blueHouse';
           const house = buildNormalizedClone(hKey, { fallbackColor: hKey === 'redHouse' ? 0xef4444 : 0x3b82f6 }).root;
           house.position.set(side * (10.6 + Math.random() * 3.2), 0, (Math.random() - 0.5) * 4.5);
@@ -859,9 +870,9 @@
           tree.rotation.y = Math.random() * Math.PI * 2;
           chunk.add(tree);
         }
-        const bushOffsets = IS_MOBILE ? [-5.5, 0, 5.5] : [-6.4, -3.2, 0.0, 3.2, 6.4];
+        const bushOffsets = IS_MOBILE ? [-5.0, 5.0] : [-6.4, -3.2, 0.0, 3.2, 6.4];
         for (const zOff of bushOffsets) {
-          if (Math.random() < 0.14) continue;
+          if (Math.random() < 0.2) continue;
           const bKey = Math.random() < 0.45 ? 'foliage' : 'bush';
           const bush = buildNormalizedClone(bKey, { targetHeight: 1.2 + Math.random() * 0.75, fallbackColor: 0x27ae60 }).root;
           bush.position.set(side * (6.75 + Math.random() * 1.15), 0, zOff + (Math.random() - 0.5) * 1.1);
@@ -871,19 +882,10 @@
       }
     }
 
-    let sceneryRebuildTimer = null;
-    function scheduleSceneryRebuild() {
-      if (sceneryRebuildTimer) clearTimeout(sceneryRebuildTimer);
-      sceneryRebuildTimer = setTimeout(() => {
-        for (const c of sceneryChunks) populateChunk(c);
-      }, 180);
-    }
-
     let bgLoadedCount = 0;
     const totalAssets = Object.keys(FILES).length;
     const bgTag = document.getElementById('bg-load-tag');
     const bgProgressEl = document.getElementById('bg-progress');
-    const sceneryKeys = new Set(['blueHouse', 'redHouse', 'tree', 'pineTree', 'bush', 'foliage']);
 
     async function loadAssetsInBackground() {
       const queue = Object.entries(FILES);
@@ -899,11 +901,11 @@
             bgLoadedCount++;
             bgProgressEl.textContent = `${bgLoadedCount}/${totalAssets}`;
             if (key === 'player') attachPlayerModel();
-            if (sceneryKeys.has(key)) scheduleSceneryRebuild();
             if (bgLoadedCount === totalAssets) {
+              for (const c of sceneryChunks) populateChunk(c);
               setTimeout(() => bgTag.classList.add('hidden'), 900);
             }
-            if (IS_MOBILE) await new Promise((r) => setTimeout(r, 30));
+            if (IS_MOBILE) await new Promise((r) => setTimeout(r, 20));
           }
         }
       }
@@ -983,7 +985,7 @@
     function spawnSkeletonSpirit(origin) {
       if (skeletonSpirit) scene.remove(skeletonSpirit);
       const g = new THREE.Group();
-      const boneMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, emissive: 0xc4b5fd, emissiveIntensity: 0.35, roughness: 0.4 });
+      const boneMat = new THREE.MeshLambertMaterial({ color: 0xf8fafc, emissive: 0xc4b5fd });
       const darkMat = new THREE.MeshBasicMaterial({ color: 0x1e1b4b });
       const wispMat = new THREE.MeshBasicMaterial({ color: 0xe9d5ff, transparent: true, opacity: 0.72 });
 
